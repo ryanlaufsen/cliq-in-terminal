@@ -27,7 +27,7 @@ Based on Zoho Cliq REST API v2 and Zoho OAuth docs:
 - Send channel message or reply: `POST /api/v2/channelsbyname/{channel_unique_name}/message`
 - Read reactions: `GET /api/v2/chats/{chat_id}/messages/{message_id}/reactions`
 - Add reaction: `POST /api/v2/chats/{chat_id}/messages/{message_id}/reactions`
-- Remove reaction: `DELETE /api/v2/chats/{chat_id}/messages/{message_id}/reactions/{emoji}`
+- Remove reaction: `DELETE /api/v2/chats/{chat_id}/messages/{message_id}/reactions`
 
 Zoho docs used:
 
@@ -41,9 +41,12 @@ Request these OAuth scopes during consent:
 - `ZohoCliq.Chats.READ`
 - `ZohoCliq.Channels.READ`
 - `ZohoCliq.Messages.READ`
+- `ZohoCliq.messageactions.READ`
+- `ZohoCliq.messageactions.CREATE`
+- `ZohoCliq.messageactions.DELETE`
 - `ZohoCliq.Webhooks.CREATE`
 
-`ZohoCliq.Webhooks.CREATE` is used because Zoho documents message-post APIs under that scope.
+`ZohoCliq.Webhooks.CREATE` is used because Zoho documents message-post APIs under that scope. Reaction APIs use the separate `ZohoCliq.messageactions.*` scopes.
 
 ## Setup
 
@@ -142,5 +145,6 @@ python -m pytest -p no:cacheprovider -q
 - Polling is used instead of a real-time stream because public personal-account event streaming may be unavailable.
 - Reply support depends on Zoho accepting `reply_to` for the target conversation route.
 - Reaction-change detection compares snapshots of cached messages; it does not imply a dedicated reaction event endpoint.
+- Existing refresh tokens authorized before the `ZohoCliq.messageactions.*` scopes were added will need fresh user consent before reaction reads/writes can be verified live.
 - Windows notifications are best effort and may vary by host terminal and desktop policy.
 - This MVP prioritizes plain text rendering over full rich content fidelity.

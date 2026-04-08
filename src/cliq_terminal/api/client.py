@@ -87,10 +87,10 @@ class ZohoCliqClient:
         return str(payload.get("message_id", ""))
 
     def add_reaction(self, chat_id: str, message_id: str, emoji: str) -> None:
-        self._request("POST", f"/chats/{chat_id}/messages/{message_id}/reactions", json_body={"reaction": emoji})
+        self._request("POST", f"/chats/{chat_id}/messages/{message_id}/reactions", json_body={"emoji_code": emoji})
 
     def remove_reaction(self, chat_id: str, message_id: str, emoji: str) -> None:
-        self._request("DELETE", f"/chats/{chat_id}/messages/{message_id}/reactions/{emoji}")
+        self._request("DELETE", f"/chats/{chat_id}/messages/{message_id}/reactions", json_body={"emoji_code": emoji})
 
 
 def normalize_chat(item: dict[str, Any]) -> Conversation:
@@ -151,7 +151,7 @@ def normalize_message(chat_id: str, item: dict[str, Any]) -> Message:
 def _coerce_reactions(items: Iterable[dict[str, Any]]) -> Iterable[ReactionSummary]:
     for reaction in items:
         yield ReactionSummary(
-            emoji=str(reaction.get("reaction") or reaction.get("emoji") or ""),
+            emoji=str(reaction.get("reaction") or reaction.get("emoji_code") or reaction.get("emoji") or ""),
             count=int(reaction.get("count") or len(reaction.get("users", [])) or 0),
             reactors=tuple(user.get("name", "") for user in reaction.get("users", [])),
             reacted_by_me=bool(reaction.get("reacted_by_you") or reaction.get("reacted_by_me")),
