@@ -346,6 +346,7 @@ class CliqTerminalApp(App[None]):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("r", "refresh", "Refresh"),
+        Binding("l", "logout", "Log Out"),
         Binding("c", "focus_conversations", "Conversations"),
         Binding("v", "focus_messages", "Messages"),
         Binding("m", "focus_composer", "Compose"),
@@ -576,6 +577,27 @@ class CliqTerminalApp(App[None]):
     def action_focus_composer(self) -> None:
         if self.app_mode == "main":
             self.query_one("#composer", Input).focus()
+
+    def action_logout(self) -> None:
+        if self.app_mode != "main":
+            return
+        env_path = Path(".env")
+        update_env_value(env_path, "ZOHO_CLIQ_REFRESH_TOKEN", "")
+        import os
+        os.environ["ZOHO_CLIQ_REFRESH_TOKEN"] = ""
+        self.auth.token_store.clear()
+        self.config = replace(self.config, refresh_token="")
+        self.auth = AuthCoordinator(self.config)
+        self.token_manager = None
+        self.client = None
+        self.sync_engine = None
+        self.reply_target = None
+        self.selected_conversation_id = None
+        self.selected_message_id = None
+        self.query_one("#conversations", ConversationList).set_items([])
+        self.query_one("#messages", MessageList).set_items([])
+        self.query_one("#composer", Input).value = ""
+        self._initialize_state()
 
     def action_reply(self) -> None:
         if self.selected_message_id:

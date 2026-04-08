@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 from textual.app import App, ComposeResult
@@ -131,6 +132,70 @@ def test_auth_screen_can_save_client_credentials_without_manual_env_edits(tmp_pa
                 assert "client_id=client-id" in auth_url
                 assert "ZOHO_CLIQ_CLIENT_ID=client-id" in env_contents
                 assert "ZOHO_CLIQ_CLIENT_SECRET=client-secret" in env_contents
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_logout_clears_saved_tokens_and_returns_to_auth_mode(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        env_path = tmp_path / ".env"
+        env_path.write_text(
+            "\n".join(
+                [
+                    "ZOHO_CLIQ_CLIENT_ID=client-id",
+                    "ZOHO_CLIQ_CLIENT_SECRET=client-secret",
+                    "ZOHO_CLIQ_REDIRECT_URI=http://localhost:8765/callback",
+                    "ZOHO_CLIQ_REFRESH_TOKEN=refresh-token",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        token_path = tmp_path / "tokens.json"
+        token_path.write_text(
+            json.dumps(
+                {
+                    "access_token": "access-token",
+                    "refresh_token": "refresh-token",
+                    "expires_at": "2099-01-01T00:00:00+00:00",
+                    "scope": "scope",
+                    "api_domain": "https://cliq.zoho.com",
+                    "token_type": "Bearer",
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                app.action_logout()
+                await pilot.pause()
+
+                summary = str(app.query_one("#auth_summary").renderable)
+                env_contents = env_path.read_text(encoding="utf-8")
+
+                assert app.app_mode == "auth"
+                assert app.config.refresh_token == ""
+                assert app.client is None
+                assert app.sync_engine is None
+                assert "No refresh token found" in summary
+                assert "ZOHO_CLIQ_REFRESH_TOKEN=" in env_contents
+                assert '"refresh_token": "refresh-token"' not in token_path.read_text(encoding="utf-8")
         finally:
             db.close()
 

@@ -6,7 +6,8 @@ The following things need to be fixed when you (the agent) find the time to slot
 ### List of small fixes
 1. Done: channels remain visible even when one conversation history fetch fails during sync.
 2. Done: add a way to set client ID and secret within the app (not by requiring manual `.env` edits).
-3. Add a way to log out of the current account. The screen to log in via client ID and secret should be shown if not logged in.
+3. Done: add a way to log out of the current account. The screen to log in via client ID and secret is shown if not logged in.
+4. I still do not see channels (e.g. #intellishipper-backend), only groups and DMs
 
 ## Breaking changes
 

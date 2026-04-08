@@ -38,3 +38,7 @@ class TokenStore:
     def save(self, bundle: TokenBundle) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(asdict(bundle), indent=2), encoding="utf-8")
+
+    def clear(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(asdict(TokenBundle()), indent=2), encoding="utf-8")

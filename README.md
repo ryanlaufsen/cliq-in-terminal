@@ -94,6 +94,7 @@ cliq-terminal-auth
 ## Keyboard Shortcuts
 
 - `a`: start OAuth from the setup screen
+- `l`: log out of the current account and return to the setup screen
 - `r`: refresh and poll immediately
 - `c`: focus conversation list
 - `v`: focus message list
