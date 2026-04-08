@@ -5,6 +5,7 @@
 - Core modules exist for config, OAuth token refresh, REST client, SQLite cache, sync engine, Textual UI, notifications, and tests.
 - README documents the OAuth setup, required scopes, local config, and run flow.
 - The auth/setup screen now lets users save the Zoho client ID and client secret from inside the app instead of requiring manual `.env` edits first.
+- The main app now includes a logout path that clears the saved session and drops back to the setup screen without restarting.
 - Local automated tests are passing from the checked-in virtual environment.
 - App-level Textual startup and cached-render smoke tests are now passing locally.
 - Chats, channels, and message-history payload shapes have now been sampled against a live Zoho tenant from this machine.
@@ -99,6 +100,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed TODO small fix 3: the main app now supports logout, which clears the saved refresh token from both `.env` and `tokens.json`, resets runtime auth state, and returns to the in-app setup screen with the saved client ID and client secret still available.
+- Added logout regression coverage proving the app clears persisted session state and switches back to auth mode instead of silently reusing the previous account.
+- Revalidated the suite after the logout change: focused UI/layout coverage passed first, then the full suite passed with `27` tests.
+- Red-phase test run for TODO small fix 3 failed as expected: there is no `action_logout()` yet, so the new logout test currently proves the missing session-clearing behavior before implementation.
 - Started the Ralph loop for `TODO.md` small fix 3: add a proper logout path that clears the current account session and returns the app to the in-app credential/login screen.
 - Completed TODO small fix 2: the auth screen now includes client ID and client secret inputs plus a `Save Credentials` action that persists them locally, refreshes the in-memory config, and immediately regenerates the consent URL without restarting the app.
 - Added auth-screen regression coverage proving credentials can be saved in-app and that the save/start/copy actions still stay visible in a short terminal window.
