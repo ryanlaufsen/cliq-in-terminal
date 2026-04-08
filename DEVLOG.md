@@ -98,6 +98,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started a layout/accessibility pass on the auth screen to move the consent actions inline with the URL label and keep them reachable in shorter terminal windows.
 - Fixed auth-screen consent-link usability by adding explicit `Copy URL` and `Open URL` actions plus a `y` shortcut for clipboard copy.
 - Started a focused auth-screen usability fix because the consent URL in the setup view is rendered in a non-selectable `Static`, so users cannot reliably copy or open it manually.
 - Added a small `live_probe` helper plus contract tests for the documented reaction scope and payload shape.
