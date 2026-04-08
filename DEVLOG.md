@@ -9,7 +9,8 @@
 - Local automated tests are passing from the checked-in virtual environment.
 - App-level Textual startup and cached-render smoke tests are now passing locally.
 - Chats, channels, and message-history payload shapes have now been sampled against a live Zoho tenant from this machine.
-- Reaction endpoints still need one re-consented token with `ZohoCliq.messageactions.*` scopes before live reaction payloads can be verified fully.
+- The saved token now includes `ZohoCliq.messageactions.*` scopes, and live chat reaction reads plus shortcode-based add/remove calls have been revalidated against the tenant.
+- Channel-side live reaction verification is still pending because the tenant is currently returning repeated `429 request_limit_exceeded` responses on `/channels`.
 
 ## Next steps
 - [x] Install Python 3.12 on this machine and run the local test suite.
@@ -100,6 +101,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Rechecked the live reaction-verification item with the current saved token bundle and confirmed the tenant now has `ZohoCliq.messageactions.READ|CREATE|DELETE` scopes.
+- Verified live chat reaction reads against the tenant and confirmed temporary reaction add/remove succeeds with Zoho shortcode payloads such as `:thumbsup:`; both raw Unicode attempts tried during probing returned `400 operation_failed`.
+- Channel-side live reaction verification is still blocked for now because repeated `/channels` requests are returning `429 request_limit_exceeded`, and there are currently no cached channel conversations available locally to probe around that throttle.
 - Completed TODO small fix 3: the main app now supports logout, which clears the saved refresh token from both `.env` and `tokens.json`, resets runtime auth state, and returns to the in-app setup screen with the saved client ID and client secret still available.
 - Added logout regression coverage proving the app clears persisted session state and switches back to auth mode instead of silently reusing the previous account.
 - Revalidated the suite after the logout change: focused UI/layout coverage passed first, then the full suite passed with `27` tests.
