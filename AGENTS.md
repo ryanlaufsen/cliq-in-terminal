@@ -148,3 +148,4 @@ Additional Ralph loop rules:
 - Keep the full devlog next-steps list and use checkboxes instead of removing items.
 - Check items off when completed rather than deleting or rewriting them away.
 - Avoid big breaking changes unless absolutely necessary, and provide reasonable justification when they are needed.
+- You should work continously without needing user input. If user input is needed, note down in the devlog what exact information or decision you are missing, then continue on to the next step that does not require this missing info at the moment.
