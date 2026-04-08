@@ -98,6 +98,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for `TODO.md` small fix 2: add a way to set the Zoho client ID and client secret from the in-app auth screen instead of requiring manual `.env` edits.
 - Fixed TODO small fix 1: channels now remain visible when one conversation history fetch fails, because `SyncEngine.sync_once()` no longer aborts the rest of the conversation loop on the first per-conversation error.
 - Channel visibility regression reproduced in tests: a single message-history failure inside `SyncEngine.sync_once()` currently aborts the remaining conversation loop, which keeps later channel conversations from ever being stored or shown.
 - Started the Ralph loop for `TODO.md` small fix 1: channels are not showing in the app even though the UI is designed to render mixed conversation kinds.
