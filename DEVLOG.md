@@ -97,6 +97,8 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for the first unchecked item: verifying OAuth scopes and live Zoho payload shapes against a real tenant.
+- Added the Ralph loop workflow to `AGENTS.md` so the repo instructions match the current execution process.
 - Fixed a Textual `DuplicateIds` runtime crash caused by reusing deterministic `ListItem` IDs during conversation list refresh.
 - Changed conversation list refreshes to coalesce pending updates across a post-refresh boundary so Textual can finish removals before remounting rows.
 - Added a regression test to prove repeated conversation refreshes do not duplicate rows or raise DOM ID errors.

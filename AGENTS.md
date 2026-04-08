@@ -120,3 +120,30 @@ Respond in this exact structure:
 
 8. Risks / Gaps
 - Anything limited by API behavior, platform differences, or missing scopes
+
+## Ralph Loop Workflow
+Use this numbered workflow for each devlog next-step item:
+
+1. Goal
+2. Success criteria
+3. Review relevant past commits
+4. Devlog update for in-progress work
+5. Commit in-progress checkpoint
+6. Plan A
+7. Plan B
+8. Critique of both
+9. Consensus Plan C
+10. Static analysis findings
+11. Tests added/updated
+12. Implementation summary
+13. Test commands and results
+14. If tests fail, update the devlog with the failure or blocker, then loop back through steps 6 to 13 until tests pass or a blocker is documented
+15. Devlog update
+16. Commit code changes
+17. Commit devlog changes
+18. Revised next steps/status
+
+Additional Ralph loop rules:
+- Keep the full devlog next-steps list and use checkboxes instead of removing items.
+- Check items off when completed rather than deleting or rewriting them away.
+- Avoid big breaking changes unless absolutely necessary, and provide reasonable justification when they are needed.
