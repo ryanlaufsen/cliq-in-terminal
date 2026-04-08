@@ -99,6 +99,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for `TODO.md` small fix 3: add a proper logout path that clears the current account session and returns the app to the in-app credential/login screen.
 - Completed TODO small fix 2: the auth screen now includes client ID and client secret inputs plus a `Save Credentials` action that persists them locally, refreshes the in-memory config, and immediately regenerates the consent URL without restarting the app.
 - Added auth-screen regression coverage proving credentials can be saved in-app and that the save/start/copy actions still stay visible in a short terminal window.
 - Revalidated the suite after the in-app credential-entry change: focused UI/layout coverage passed first, then the full suite passed with `26` tests.
