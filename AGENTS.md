@@ -122,7 +122,7 @@ Respond in this exact structure:
 - Anything limited by API behavior, platform differences, or missing scopes
 
 ## Ralph Loop Workflow
-Use this numbered workflow for each devlog next-step item:
+Use this numbered workflow for each devlog next-step or todo small fixes item:
 
 1. Goal
 2. Success criteria
@@ -144,6 +144,7 @@ Use this numbered workflow for each devlog next-step item:
 18. Revised next steps/status
 
 Additional Ralph loop rules:
+- Check `TODO.md` for small fixes and prioritize them before the next item in the devlog.
 - Keep the full devlog next-steps list and use checkboxes instead of removing items.
 - Check items off when completed rather than deleting or rewriting them away.
 - Avoid big breaking changes unless absolutely necessary, and provide reasonable justification when they are needed.
