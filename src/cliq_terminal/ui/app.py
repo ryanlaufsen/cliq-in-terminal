@@ -273,6 +273,10 @@ class CliqTerminalApp(App[None]):
         margin: 0 1 0 0;
     }
 
+    #copy_auth_url {
+        margin: 0 1 0 0;
+    }
+
     .panel_title {
         text-style: bold;
         color: #f6f8fa;
@@ -335,6 +339,7 @@ class CliqTerminalApp(App[None]):
         Binding("+", "react", "Add Reaction"),
         Binding("-", "unreact", "Remove Reaction"),
         Binding("a", "start_auth", "Authenticate"),
+        Binding("y", "copy_auth_url", "Copy Auth URL"),
     ]
 
     selected_conversation_id: reactive[str | None] = reactive(None)
@@ -364,6 +369,8 @@ class CliqTerminalApp(App[None]):
                 Static("", id="auth_url"),
                 Horizontal(
                     Button("Start OAuth", id="start_auth", variant="primary"),
+                    Button("Copy URL", id="copy_auth_url"),
+                    Button("Open URL", id="open_auth_url"),
                     Button("Retry Load", id="retry_auth"),
                     id="auth_actions",
                 ),
@@ -462,14 +469,48 @@ class CliqTerminalApp(App[None]):
             main_panel.add_class("hidden")
             auth_panel.remove_class("hidden")
 
+    def _current_auth_url(self) -> str:
+        auth_url = str(self.query_one("#auth_url", Static).renderable).strip()
+        if not auth_url or auth_url == "Auth URL will appear here when config is ready.":
+            return ""
+        return auth_url
+
     def action_start_auth(self) -> None:
         if self.app_mode != "auth":
             return
         self.start_auth_flow()
 
+    def action_copy_auth_url(self) -> None:
+        if self.app_mode != "auth":
+            return
+        auth_url = self._current_auth_url()
+        if not auth_url:
+            self._set_status("No auth URL available to copy")
+            return
+        self.copy_to_clipboard(auth_url)
+        self._set_status("Copied auth URL to clipboard")
+
+    def action_open_auth_url(self) -> None:
+        if self.app_mode != "auth":
+            return
+        auth_url = self._current_auth_url()
+        if not auth_url:
+            self._set_status("No auth URL available to open")
+            return
+        self.open_url(auth_url)
+        self._set_status("Opened auth URL in browser")
+
     @on(Button.Pressed, "#start_auth")
     def handle_start_auth_button(self, _: Button.Pressed) -> None:
         self.start_auth_flow()
+
+    @on(Button.Pressed, "#copy_auth_url")
+    def handle_copy_auth_url_button(self, _: Button.Pressed) -> None:
+        self.action_copy_auth_url()
+
+    @on(Button.Pressed, "#open_auth_url")
+    def handle_open_auth_url_button(self, _: Button.Pressed) -> None:
+        self.action_open_auth_url()
 
     @on(Button.Pressed, "#retry_auth")
     def handle_retry_auth_button(self, _: Button.Pressed) -> None:

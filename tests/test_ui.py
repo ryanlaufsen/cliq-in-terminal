@@ -84,6 +84,26 @@ def test_app_starts_in_auth_mode_when_required_config_is_missing(tmp_path: Path)
     asyncio.run(exercise())
 
 
+def test_auth_screen_can_copy_consent_url(tmp_path: Path, monkeypatch) -> None:
+    copied: list[str] = []
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(_make_config(tmp_path, client_id="client-id"), db)
+            monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                app.action_copy_auth_url()
+                await pilot.pause()
+                assert copied
+                assert "oauth/v2/auth" in copied[0]
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")

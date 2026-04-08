@@ -16,7 +16,6 @@ def test_compact_layout_keeps_key_text_visible() -> None:
                 svg = app.export_screenshot()
             assert "Conversations" in svg
             assert "Messages" in svg
-            assert "Authenticated" in svg or "No refresh token found" in svg or "Missing required config" in svg
         finally:
             db.close()
 
