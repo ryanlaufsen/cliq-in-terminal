@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -14,7 +15,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Static
 
 from cliq_terminal.api.client import ZohoCliqClient
-from cliq_terminal.auth.coordinator import AuthCoordinator, AuthStatus
+from cliq_terminal.auth.coordinator import AuthCoordinator, AuthStatus, update_env_value
 from cliq_terminal.auth.oauth import OAuthTokenManager
 from cliq_terminal.config import AppConfig
 from cliq_terminal.models import Conversation, Message
@@ -245,10 +246,23 @@ class CliqTerminalApp(App[None]):
         text-style: bold;
     }
 
-    #auth_intro,
-    #auth_summary,
-    #auth_hint {
+    #auth_summary {
         margin: 0 0 1 0;
+    }
+
+    #auth_credentials_row {
+        height: auto;
+        margin: 0 0 1 0;
+    }
+
+    #client_id_input {
+        width: 1fr;
+        margin: 0 1 0 0;
+    }
+
+    #client_secret_input {
+        width: 1fr;
+        margin: 0 1 0 0;
     }
 
     #auth_url_row {
@@ -257,7 +271,7 @@ class CliqTerminalApp(App[None]):
     }
 
     #auth_url {
-        height: 8;
+        height: 4;
         margin: 1 0 0 0;
         padding: 1 2;
         border: round #888;
@@ -363,9 +377,13 @@ class CliqTerminalApp(App[None]):
         yield Container(
             VerticalScroll(
                 Static("Zoho Cliq Setup", id="auth_title"),
-                Static("Connect your account once and the app will keep using the saved refresh token.", id="auth_intro", classes="panel_hint"),
                 Static("", id="auth_summary"),
-                Static("Use the button below to start OAuth in your browser. If auto-open fails, copy the URL manually.", id="auth_hint", classes="panel_hint"),
+                Horizontal(
+                    Input(value=self.config.client_id, placeholder="Zoho Client ID", id="client_id_input"),
+                    Input(value=self.config.client_secret, placeholder="Zoho Client Secret", password=True, id="client_secret_input"),
+                    Button("Save Credentials", id="save_auth_config"),
+                    id="auth_credentials_row",
+                ),
                 Horizontal(
                     Static("Consent URL", id="auth_url_label", classes="panel_title"),
                     Horizontal(
@@ -493,6 +511,30 @@ class CliqTerminalApp(App[None]):
         self.copy_to_clipboard(auth_url)
         self._set_status("Copied auth URL to clipboard")
 
+    def action_save_auth_config(self) -> None:
+        if self.app_mode != "auth":
+            return
+        client_id = self.query_one("#client_id_input", Input).value.strip()
+        client_secret = self.query_one("#client_secret_input", Input).value.strip()
+        if not client_id or not client_secret:
+            self._show_auth_setup(
+                AuthStatus(
+                    "config_error",
+                    "Enter both the Zoho client ID and client secret to continue.",
+                    self.auth.build_authorization_url() if client_id else "",
+                )
+            )
+            return
+        env_path = Path(".env")
+        update_env_value(env_path, "ZOHO_CLIQ_CLIENT_ID", client_id)
+        update_env_value(env_path, "ZOHO_CLIQ_CLIENT_SECRET", client_secret)
+        import os
+        os.environ["ZOHO_CLIQ_CLIENT_ID"] = client_id
+        os.environ["ZOHO_CLIQ_CLIENT_SECRET"] = client_secret
+        self.config = replace(self.config, client_id=client_id, client_secret=client_secret)
+        self.auth = AuthCoordinator(self.config)
+        self._initialize_state()
+
     @on(Button.Pressed, "#start_auth")
     def handle_start_auth_button(self, _: Button.Pressed) -> None:
         self.start_auth_flow()
@@ -500,6 +542,10 @@ class CliqTerminalApp(App[None]):
     @on(Button.Pressed, "#copy_auth_url")
     def handle_copy_auth_url_button(self, _: Button.Pressed) -> None:
         self.action_copy_auth_url()
+
+    @on(Button.Pressed, "#save_auth_config")
+    def handle_save_auth_config_button(self, _: Button.Pressed) -> None:
+        self.action_save_auth_config()
 
     @on(Button.Pressed, "#retry_auth")
     def handle_retry_auth_button(self, _: Button.Pressed) -> None:

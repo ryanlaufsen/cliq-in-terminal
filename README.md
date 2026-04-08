@@ -83,6 +83,8 @@ cliq-terminal
 
 If `ZOHO_CLIQ_REFRESH_TOKEN` is missing, the app opens an in-app setup screen. Start OAuth from there, approve Zoho consent in your browser, and the app will save the refresh token into `.env` automatically.
 
+If `ZOHO_CLIQ_CLIENT_ID` or `ZOHO_CLIQ_CLIENT_SECRET` is missing, you can now enter them directly on the in-app setup screen and save them without editing `.env` by hand first.
+
 Fallback helper if needed:
 
 ```powershell

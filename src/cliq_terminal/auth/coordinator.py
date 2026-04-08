@@ -171,7 +171,10 @@ class AuthCoordinator:
 
 
 def update_env_value(env_path: Path, key: str, value: str) -> None:
-    lines = env_path.read_text(encoding="utf-8").splitlines()
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
     updated = False
     rewritten: list[str] = []
     for line in lines:

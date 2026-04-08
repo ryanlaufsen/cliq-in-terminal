@@ -49,11 +49,14 @@ def test_auth_layout_keeps_consent_actions_visible_in_short_window() -> None:
                 await pilot.pause(1.0)
                 start_button = app.query_one("#start_auth")
                 copy_button = app.query_one("#copy_auth_url")
+                save_button = app.query_one("#save_auth_config")
                 screen_height = app.size.height
                 assert start_button.region.height > 0
                 assert copy_button.region.height > 0
+                assert save_button.region.height > 0
                 assert start_button.region.y < screen_height
                 assert copy_button.region.y < screen_height
+                assert save_button.region.y < screen_height
         finally:
             db.close()
 

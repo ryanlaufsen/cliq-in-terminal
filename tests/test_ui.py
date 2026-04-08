@@ -104,6 +104,39 @@ def test_auth_screen_can_copy_consent_url(tmp_path: Path, monkeypatch) -> None:
     asyncio.run(exercise())
 
 
+def test_auth_screen_can_save_client_credentials_without_manual_env_edits(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        env_path = tmp_path / ".env"
+        env_path.write_text("ZOHO_CLIQ_REDIRECT_URI=http://localhost:8765/callback\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        try:
+            app = CliqTerminalApp(_make_config(tmp_path), db)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+
+                app.query_one("#client_id_input").value = "client-id"
+                app.query_one("#client_secret_input").value = "client-secret"
+                app.action_save_auth_config()
+                await pilot.pause()
+
+                summary = str(app.query_one("#auth_summary").renderable)
+                auth_url = str(app.query_one("#auth_url").renderable)
+                env_contents = env_path.read_text(encoding="utf-8")
+
+                assert app.config.client_id == "client-id"
+                assert app.config.client_secret == "client-secret"
+                assert "No refresh token found" in summary
+                assert "oauth/v2/auth" in auth_url
+                assert "client_id=client-id" in auth_url
+                assert "ZOHO_CLIQ_CLIENT_ID=client-id" in env_contents
+                assert "ZOHO_CLIQ_CLIENT_SECRET=client-secret" in env_contents
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
