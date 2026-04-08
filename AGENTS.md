@@ -145,6 +145,7 @@ Use this numbered workflow for each devlog next-step or todo small fixes item:
 
 Additional Ralph loop rules:
 - Check `TODO.md` for small fixes and prioritize them before the next item in the devlog.
+- Use `TESTING.md` as the source of truth for the current automated test inventory, recommended sequential order, and parallel run commands.
 - Keep the full devlog next-steps list and use checkboxes instead of removing items.
 - Check items off when completed rather than deleting or rewriting them away.
 - Avoid big breaking changes unless absolutely necessary, and provide reasonable justification when they are needed.

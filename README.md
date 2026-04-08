@@ -140,6 +140,8 @@ If you already activated the virtual environment, this also works:
 python -m pytest -p no:cacheprovider -q
 ```
 
+For the full test inventory, grouped run order, and parallel PowerShell job examples, see [`TESTING.md`](TESTING.md).
+
 ## Known Limitations
 
 - Polling is used instead of a real-time stream because public personal-account event streaming may be unavailable.
