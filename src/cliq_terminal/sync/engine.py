@@ -36,15 +36,18 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - keep UI resilient
             self.failure_count += 1
             errors.append(str(exc))
-        try:
-            for conversation in conversations:
+        conversation_errors = False
+        for conversation in conversations:
+            try:
                 self.db.upsert_conversation(conversation)
                 events.extend(self._sync_conversation(conversation, emit_notifications=had_previous_sync))
+            except Exception as exc:  # noqa: BLE001 - keep UI resilient
+                conversation_errors = True
+                self.failure_count += 1
+                errors.append(str(exc))
+        if conversations and not conversation_errors:
             self.failure_count = 0
             self.db.set_sync_value("last_sync_at", datetime.now(timezone.utc).isoformat())
-        except Exception as exc:  # noqa: BLE001 - keep UI resilient
-            self.failure_count += 1
-            errors.append(str(exc))
         return SyncResult(events=events, conversations=self.db.list_conversations(), errors=errors)
 
     def _sync_conversation(self, conversation: Conversation, *, emit_notifications: bool) -> list[SyncEvent]:

@@ -45,3 +45,45 @@ def test_sync_once_keeps_chats_when_channels_fail() -> None:
         assert result.errors == ["channel fetch failed"]
     finally:
         db.close()
+
+
+class _PerConversationFailureClient:
+    def list_chats(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+            )
+        ]
+
+    def list_channels(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="channel:9",
+                source_id="9",
+                kind="channel",
+                title="Engineering",
+                chat_id="chat-9",
+                channel_unique_name="engineering",
+            )
+        ]
+
+    def get_messages(self, chat_id: str, limit: int = 50) -> list:
+        if chat_id == "1":
+            raise RuntimeError("message fetch failed")
+        return []
+
+
+def test_sync_once_keeps_channels_visible_when_one_conversation_message_fetch_fails() -> None:
+    db = Database(":memory:")
+    try:
+        result = SyncEngine(db, _PerConversationFailureClient()).sync_once()
+        ids = [conversation.conversation_id for conversation in result.conversations]
+        assert "chat:1" in ids
+        assert "channel:9" in ids
+        assert result.errors == ["message fetch failed"]
+    finally:
+        db.close()
