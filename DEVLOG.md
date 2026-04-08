@@ -4,6 +4,7 @@
 - Project scaffold is in place for a Zoho Cliq terminal client.
 - Core modules exist for config, OAuth token refresh, REST client, SQLite cache, sync engine, Textual UI, notifications, and tests.
 - README documents the OAuth setup, required scopes, local config, and run flow.
+- The auth/setup screen now lets users save the Zoho client ID and client secret from inside the app instead of requiring manual `.env` edits first.
 - Local automated tests are passing from the checked-in virtual environment.
 - App-level Textual startup and cached-render smoke tests are now passing locally.
 - Chats, channels, and message-history payload shapes have now been sampled against a live Zoho tenant from this machine.
@@ -98,6 +99,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed TODO small fix 2: the auth screen now includes client ID and client secret inputs plus a `Save Credentials` action that persists them locally, refreshes the in-memory config, and immediately regenerates the consent URL without restarting the app.
+- Added auth-screen regression coverage proving credentials can be saved in-app and that the save/start/copy actions still stay visible in a short terminal window.
+- Revalidated the suite after the in-app credential-entry change: focused UI/layout coverage passed first, then the full suite passed with `26` tests.
+- Red-phase test run for TODO small fix 2 failed as expected: the auth screen currently has no `client_id_input`, `client_secret_input`, or `save_auth_config` controls yet, so the new in-app credential-entry tests are correctly proving the missing behavior before implementation.
 - Started the Ralph loop for `TODO.md` small fix 2: add a way to set the Zoho client ID and client secret from the in-app auth screen instead of requiring manual `.env` edits.
 - Fixed TODO small fix 1: channels now remain visible when one conversation history fetch fails, because `SyncEngine.sync_once()` no longer aborts the rest of the conversation loop on the first per-conversation error.
 - Channel visibility regression reproduced in tests: a single message-history failure inside `SyncEngine.sync_once()` currently aborts the remaining conversation loop, which keeps later channel conversations from ever being stored or shown.
