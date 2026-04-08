@@ -6,14 +6,15 @@
 - README documents the OAuth setup, required scopes, local config, and run flow.
 - Local automated tests are passing from the checked-in virtual environment.
 - App-level Textual startup and cached-render smoke tests are now passing locally.
-- The code has not yet been validated against a live Zoho tenant from this machine.
+- Chats, channels, and message-history payload shapes have now been sampled against a live Zoho tenant from this machine.
+- Reaction endpoints still need one re-consented token with `ZohoCliq.messageactions.*` scopes before live reaction payloads can be verified fully.
 
 ## Next steps
 - [x] Install Python 3.12 on this machine and run the local test suite.
 - [x] Fix any environment or dependency issues uncovered by the first real execution.
 - [x] Launch the TUI locally to catch runtime issues in Textual event handling and widget updates.
 - [x] Add better message selection semantics so reply/react targets are explicit instead of defaulting to the last rendered message.
-- [ ] Verify Zoho scope requirements and live API payload shapes against a real tenant.
+- [ ] Re-consent with `ZohoCliq.messageactions.*` scopes and verify live reaction payload shapes against a real tenant.
 - [ ] Harden sync behavior with clearer unread tracking, mark-read refresh, and failure/backoff status in the UI.
 - [ ] Improve focus detection per platform and document terminal-specific caveats after live testing.
 - [ ] Add more tests around sync notifications, channel routing, and outbound message reconciliation.
@@ -97,6 +98,12 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Added a small `live_probe` helper plus contract tests for the documented reaction scope and payload shape.
+- Verified live chat, channel, and message-history payload shapes against the configured tenant and saved the report to `.tmp/live_probe_report.json`.
+- Confirmed the currently saved token only has `Chats.READ`, `Channels.READ`, `Messages.READ`, and `Webhooks.CREATE`.
+- Confirmed live reaction reads fail with `oauthtoken_scope_invalid`, which matches the official requirement for `ZohoCliq.messageactions.READ`.
+- Updated the default scope set and client reaction request payloads to match the official reaction API contract (`emoji_code` body and non-path DELETE route).
+- Initial scope-verification test pass failed during collection because the new `cliq_terminal.api.live_probe` helper has not been added yet; implementing the probe utility and verified reaction contract fixes next.
 - Chosen Ralph loop Plan C for the scope-verification item: add a small tested live-probe utility, validate against the configured tenant, and update docs/devlog from confirmed results before making any runtime behavior changes.
 - Started the Ralph loop for the first unchecked item: verifying OAuth scopes and live Zoho payload shapes against a real tenant.
 - Added the Ralph loop workflow to `AGENTS.md` so the repo instructions match the current execution process.
