@@ -143,6 +143,8 @@ Use this numbered workflow for each devlog next-step or todo small fixes item:
 17. Commit devlog changes
 18. Revised next steps/status
 
+After the goal is achieved, continue on to the next work item by starting at 1) Goal, repeating the process until returns on next steps are minimal. Ensure agent tasks are refreshed for each item.
+
 Additional Ralph loop rules:
 - Check `TODO.md` for small fixes and prioritize them before the next item in the devlog.
 - Use `TESTING.md` as the source of truth for the current automated test inventory, recommended sequential order, and parallel run commands.
