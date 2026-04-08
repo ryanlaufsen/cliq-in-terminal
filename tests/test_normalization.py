@@ -1,0 +1,61 @@
+﻿from cliq_terminal.api.client import normalize_channel, normalize_chat, normalize_message
+
+
+def test_normalize_chat_dm() -> None:
+    chat = normalize_chat(
+        {
+            "chat_id": "123",
+            "name": "Alex",
+            "chat_type": "dm",
+            "participant_count": 2,
+            "recipients_summary": [{"name": "Alex"}],
+            "last_message_info": {"time": "2026-01-01T00:00:00Z"},
+        }
+    )
+    assert chat.conversation_id == "chat:123"
+    assert chat.kind == "dm"
+    assert chat.title == "Alex"
+
+
+def test_normalize_channel_uses_chat_id() -> None:
+    channel = normalize_channel(
+        {
+            "channel_id": "chan-9",
+            "chat_id": "chat-99",
+            "name": "Engineering",
+            "unique_name": "engineering",
+            "description": "Main room",
+        }
+    )
+    assert channel.conversation_id == "channel:chan-9"
+    assert channel.chat_id == "chat-99"
+    assert channel.channel_unique_name == "engineering"
+
+
+def test_normalize_channel_accepts_legacy_id_field() -> None:
+    channel = normalize_channel(
+        {
+            "id": "chan-legacy",
+            "chat_id": "chat-legacy",
+            "name": "Legacy",
+            "unique_name": "legacy-room",
+        }
+    )
+    assert channel.conversation_id == "channel:chan-legacy"
+    assert channel.source_id == "chan-legacy"
+
+
+def test_normalize_message_reads_text_and_reactions() -> None:
+    message = normalize_message(
+        "chat-1",
+        {
+            "id": "msg-1",
+            "time": "2026-01-01T00:00:00Z",
+            "sender": {"id": "u1", "name": "Alex"},
+            "content": {"text": "Hello"},
+            "reactions": [{"reaction": ":thumbsup:", "count": 2, "users": [{"name": "Alex"}]}],
+        },
+    )
+    assert message.text == "Hello"
+    assert message.reactions[0].emoji == ":thumbsup:"
+    assert message.reactions[0].count == 2

@@ -1,0 +1,648 @@
+﻿from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Container, Horizontal, Vertical
+from textual.events import AppBlur, AppFocus
+from textual.message import Message as TextualMessage
+from textual.reactive import reactive
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Static
+
+from cliq_terminal.api.client import ZohoCliqClient
+from cliq_terminal.auth.coordinator import AuthCoordinator, AuthStatus
+from cliq_terminal.auth.oauth import OAuthTokenManager
+from cliq_terminal.config import AppConfig
+from cliq_terminal.models import Conversation, Message
+from cliq_terminal.notify.manager import NotificationManager
+from cliq_terminal.store.db import Database
+from cliq_terminal.sync.engine import SyncEngine
+
+
+THEME_PREFERENCE_KEY = "ui.theme"
+
+
+class PromptScreen(ModalScreen[str | None]):
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+    ]
+
+    def __init__(self, title: str, placeholder: str = "") -> None:
+        super().__init__()
+        self.title_text = title
+        self.placeholder = placeholder
+
+    def compose(self) -> ComposeResult:
+        yield Container(
+            Label(self.title_text, id="prompt_title"),
+            Input(placeholder=self.placeholder, id="prompt_input"),
+            id="prompt_dialog",
+        )
+
+    @on(Input.Submitted, "#prompt_input")
+    def submit(self, event: Input.Submitted) -> None:
+        self.dismiss(event.value)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ConversationSelected(TextualMessage):
+    def __init__(self, conversation_id: str) -> None:
+        self.conversation_id = conversation_id
+        super().__init__()
+
+
+class MessageSelected(TextualMessage):
+    def __init__(self, message_id: str) -> None:
+        self.message_id = message_id
+        super().__init__()
+
+
+class ConversationList(ListView):
+    def __init__(self, *children: ListItem, **kwargs) -> None:
+        super().__init__(*children, **kwargs)
+        self._pending_conversations: list[Conversation] = []
+        self._refresh_scheduled = False
+
+    def set_items(self, conversations: list[Conversation]) -> None:
+        self._pending_conversations = list(conversations)
+        if self._refresh_scheduled:
+            return
+        self._refresh_scheduled = True
+        self.clear()
+        self.call_after_refresh(self._apply_pending_items)
+
+    def _apply_pending_items(self) -> None:
+        conversations = self._pending_conversations
+        self._pending_conversations = []
+        self._refresh_scheduled = False
+        for conversation in conversations:
+            subtitle = conversation.recipient_summary or conversation.kind
+            item = ListItem(
+                Label(f"{conversation.title}\n[{conversation.kind}] {subtitle}", classes="conversation_label"),
+                name=conversation.conversation_id,
+            )
+            self.append(item)
+
+    @on(ListView.Selected)
+    def emit_selection(self, event: ListView.Selected) -> None:
+        if event.item and event.item.name:
+            self.post_message(ConversationSelected(event.item.name))
+
+
+class MessageList(ListView):
+    def __init__(self, *children: ListItem, **kwargs) -> None:
+        super().__init__(*children, **kwargs)
+        self._pending_messages: list[Message] = []
+        self._pending_selected_message_id: str | None = None
+        self._refresh_scheduled = False
+
+    def set_items(self, messages: list[Message], *, selected_message_id: str | None = None) -> None:
+        self._pending_messages = list(messages)
+        self._pending_selected_message_id = selected_message_id
+        if self._refresh_scheduled:
+            return
+        self._refresh_scheduled = True
+        self.clear()
+        self.call_after_refresh(self._apply_pending_items)
+
+    def _apply_pending_items(self) -> None:
+        messages = self._pending_messages
+        selected_message_id = self._pending_selected_message_id
+        self._pending_messages = []
+        self._pending_selected_message_id = None
+        self._refresh_scheduled = False
+        selected_index: int | None = None
+        for index, message in enumerate(messages):
+            reactions = " ".join(f"{item.emoji} x{item.count}" for item in message.reactions)
+            reply_tag = f" (reply to {message.reply_to})" if message.reply_to else ""
+            text = f"[{message.sent_at}] {message.sender_name}{reply_tag}: {message.text}"
+            if reactions:
+                text += f" [{reactions}]"
+            self.append(
+                ListItem(
+                    Label(text, classes="message_label"),
+                    name=message.message_id,
+                )
+            )
+            if message.message_id == selected_message_id:
+                selected_index = index
+        if messages:
+            self.index = selected_index if selected_index is not None else len(messages) - 1
+
+    @on(ListView.Highlighted)
+    def emit_highlight(self, event: ListView.Highlighted) -> None:
+        if event.item and event.item.name:
+            self.post_message(MessageSelected(event.item.name))
+
+
+class CliqTerminalApp(App[None]):
+    CSS = """
+    Screen {
+        layout: vertical;
+        background: #11161b;
+        color: #e8edf2;
+    }
+
+    #main_container {
+        layout: vertical;
+        height: 1fr;
+        padding: 1 2;
+    }
+
+    #main {
+        height: 1fr;
+        min-height: 10;
+    }
+
+    #left,
+    #right,
+    #auth_panel,
+    #status {
+        padding: 1 2;
+        color: #e8edf2;
+    }
+
+    #left {
+        width: 34%;
+        height: 1fr;
+        min-height: 8;
+        border: round #6c8;
+        margin: 0 1 0 0;
+    }
+
+    #right {
+        width: 66%;
+        height: 1fr;
+        min-height: 8;
+        border: round #6c8;
+        margin: 0 0 0 1;
+    }
+
+    #conversations {
+        height: 1fr;
+        min-height: 4;
+    }
+
+    #messages {
+        height: 1fr;
+        min-height: 4;
+        margin: 1 0 0 0;
+        padding: 0 1;
+        border: round #4f6f75;
+        background: #11161b;
+        color: #e8edf2;
+    }
+
+    #composer {
+        margin: 1 0 0 0;
+        background: #11161b;
+        color: #f6f8fa;
+        border: round #888;
+    }
+
+    #status {
+        height: auto;
+        min-height: 1;
+        margin: 0 2 0 2;
+        padding: 0 1;
+        border: round #888;
+    }
+
+    #prompt_dialog {
+        width: 60;
+        height: 7;
+        padding: 1 2;
+        border: round #f0c674;
+        background: #20262e;
+        color: #f6f8fa;
+    }
+
+    #auth_panel {
+        height: 1fr;
+        border: round #f0c674;
+        background: #11161b;
+    }
+
+    #auth_body,
+    #message_panel,
+    #conversation_panel {
+        height: 1fr;
+    }
+
+    #auth_header,
+    #left_header,
+    #right_header {
+        margin: 0 0 1 0;
+    }
+
+    #auth_title {
+        text-style: bold;
+    }
+
+    #auth_intro,
+    #auth_summary,
+    #auth_hint {
+        margin: 0 0 1 0;
+    }
+
+    #auth_url_label {
+        margin: 1 0 0 0;
+    }
+
+    #auth_url {
+        height: 8;
+        margin: 1 0;
+        padding: 1 2;
+        border: round #888;
+        background: #11161b;
+        color: #d9e2ec;
+    }
+
+    #auth_actions {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+
+    #start_auth {
+        margin: 0 1 0 0;
+    }
+
+    .panel_title {
+        text-style: bold;
+        color: #f6f8fa;
+    }
+
+    .panel_hint {
+        color: #b7c0c9;
+    }
+
+    .conversation_label {
+        width: 100%;
+        color: #e8edf2;
+    }
+
+    .message_label {
+        width: 100%;
+        color: #e8edf2;
+    }
+
+    ListView {
+        background: #11161b;
+        color: #e8edf2;
+    }
+
+    ListItem {
+        color: #e8edf2;
+    }
+
+    ListItem.--highlight,
+    ListItem:focus {
+        background: #1c2731;
+        color: #fdfdfd;
+    }
+
+    Input {
+        color: #f6f8fa;
+    }
+
+    Input .input--placeholder {
+        color: #7f8c99;
+    }
+
+    Static,
+    Label {
+        color: #e8edf2;
+    }
+
+    .hidden {
+        display: none;
+    }
+    """
+    BINDINGS = [
+        Binding("q", "quit", "Quit"),
+        Binding("r", "refresh", "Refresh"),
+        Binding("c", "focus_conversations", "Conversations"),
+        Binding("v", "focus_messages", "Messages"),
+        Binding("m", "focus_composer", "Compose"),
+        Binding("escape", "cancel", "Cancel"),
+        Binding("R", "reply", "Reply"),
+        Binding("+", "react", "Add Reaction"),
+        Binding("-", "unreact", "Remove Reaction"),
+        Binding("a", "start_auth", "Authenticate"),
+    ]
+
+    selected_conversation_id: reactive[str | None] = reactive(None)
+    selected_message_id: reactive[str | None] = reactive(None)
+    app_mode: reactive[str] = reactive("auth")
+
+    def __init__(self, config: AppConfig, db: Database) -> None:
+        super().__init__()
+        self.config = config
+        self.db = db
+        self.auth = AuthCoordinator(config)
+        self.notifier = NotificationManager(db, focus_policy=config.focus_policy)
+        self.token_manager: OAuthTokenManager | None = None
+        self.client: ZohoCliqClient | None = None
+        self.sync_engine: SyncEngine | None = None
+        self.reply_target: str | None = None
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield Container(
+            Vertical(
+                Static("Zoho Cliq Setup", id="auth_title"),
+                Static("Connect your account once and the app will keep using the saved refresh token.", id="auth_intro", classes="panel_hint"),
+                Static("", id="auth_summary"),
+                Static("Use the button below to start OAuth in your browser. If auto-open fails, copy the URL manually.", id="auth_hint", classes="panel_hint"),
+                Static("Consent URL", id="auth_url_label", classes="panel_title"),
+                Static("", id="auth_url"),
+                Horizontal(
+                    Button("Start OAuth", id="start_auth", variant="primary"),
+                    Button("Retry Load", id="retry_auth"),
+                    id="auth_actions",
+                ),
+                id="auth_panel",
+            ),
+            Horizontal(
+                Vertical(
+                    Static("Conversations", id="left_header", classes="panel_title"),
+                    Static("DMs, group chats, and channels", classes="panel_hint"),
+                    ConversationList(id="conversations"),
+                    id="left",
+                ),
+                Vertical(
+                    Static("Messages", id="right_header", classes="panel_title"),
+                    Static("History, replies, and reactions", classes="panel_hint"),
+                    MessageList(id="messages"),
+                    Input(placeholder="Type a message and press Enter", id="composer"),
+                    id="right",
+                ),
+                id="main",
+            ),
+            id="main_container",
+        )
+        yield Static("Ready", id="status")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.title = self.config.terminal_title
+        self._restore_theme_preference()
+        self.call_after_refresh(self._initialize_state)
+
+    def watch_theme(self, theme: str) -> None:
+        if theme in self.available_themes:
+            self.db.set_sync_value(THEME_PREFERENCE_KEY, theme)
+
+    def _restore_theme_preference(self) -> None:
+        saved_theme = self.db.get_sync_value(THEME_PREFERENCE_KEY)
+        if saved_theme and saved_theme in self.available_themes:
+            self.theme = saved_theme
+
+    def on_app_focus(self, _: AppFocus) -> None:
+        import os
+        os.environ["TEXTUAL_APP_FOCUS"] = "1"
+
+    def on_app_blur(self, _: AppBlur) -> None:
+        import os
+        os.environ["TEXTUAL_APP_FOCUS"] = "0"
+
+    def _initialize_state(self) -> None:
+        missing = self.auth.validate_config()
+        if missing:
+            self._show_auth_setup(
+                AuthStatus(
+                    "config_error",
+                    "Missing required config in .env: " + ", ".join(missing),
+                    self.auth.build_authorization_url() if self.config.client_id else "",
+                )
+            )
+            return
+        if not self.auth.is_ready():
+            self._show_auth_setup(
+                AuthStatus(
+                    "needs_auth",
+                    "No refresh token found. Start OAuth to connect your Zoho Cliq account.",
+                    self.auth.build_authorization_url(),
+                )
+            )
+            return
+        self._activate_runtime()
+        self.action_refresh()
+
+    def _activate_runtime(self) -> None:
+        self.token_manager = OAuthTokenManager(self.config)
+        self.client = ZohoCliqClient(self.config, self.token_manager)
+        self.sync_engine = SyncEngine(self.db, self.client)
+        self.app_mode = "main"
+        self._update_layout()
+        self._set_status("Authenticated. Loading conversations...")
+
+    def _show_auth_setup(self, status: AuthStatus) -> None:
+        self.app_mode = "auth"
+        self._update_layout()
+        summary = self.query_one("#auth_summary", Static)
+        url_widget = self.query_one("#auth_url", Static)
+        summary.update(status.message)
+        url_widget.update(status.auth_url or "Auth URL will appear here when config is ready.")
+        self._set_status(status.message)
+
+    def _update_layout(self) -> None:
+        auth_panel = self.query_one("#auth_panel")
+        main_panel = self.query_one("#main")
+        if self.app_mode == "main":
+            auth_panel.add_class("hidden")
+            main_panel.remove_class("hidden")
+        else:
+            main_panel.add_class("hidden")
+            auth_panel.remove_class("hidden")
+
+    def action_start_auth(self) -> None:
+        if self.app_mode != "auth":
+            return
+        self.start_auth_flow()
+
+    @on(Button.Pressed, "#start_auth")
+    def handle_start_auth_button(self, _: Button.Pressed) -> None:
+        self.start_auth_flow()
+
+    @on(Button.Pressed, "#retry_auth")
+    def handle_retry_auth_button(self, _: Button.Pressed) -> None:
+        self._initialize_state()
+
+    @work(exclusive=True, thread=True)
+    def start_auth_flow(self) -> None:
+        status = self.auth.run_interactive_auth(open_browser=True)
+        if status.state == "success":
+            self.call_from_thread(self._handle_auth_success)
+        else:
+            self.call_from_thread(self._show_auth_setup, status)
+
+    def _handle_auth_success(self) -> None:
+        self.config = replace(self.config, refresh_token=self.auth.token_store.load().refresh_token)
+        self.auth = AuthCoordinator(self.config)
+        self._activate_runtime()
+        self.action_refresh()
+
+    def action_focus_conversations(self) -> None:
+        if self.app_mode == "main":
+            self.query_one("#conversations", ConversationList).focus()
+
+    def action_focus_messages(self) -> None:
+        if self.app_mode == "main":
+            self.query_one("#messages", MessageList).focus()
+
+    def action_focus_composer(self) -> None:
+        if self.app_mode == "main":
+            self.query_one("#composer", Input).focus()
+
+    def action_reply(self) -> None:
+        if self.selected_message_id:
+            self.reply_target = self.selected_message_id
+            self._set_status(f"Replying to {self.selected_message_id}")
+            self.action_focus_composer()
+
+    def action_cancel(self) -> None:
+        if self.app_mode != "main":
+            return
+        self.reply_target = None
+        composer = self.query_one("#composer", Input)
+        composer.value = ""
+        self.action_focus_conversations()
+        conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
+        if conversation:
+            self._set_status(f"Viewing {conversation.title}")
+        else:
+            self._set_status("Compose cancelled")
+
+    def action_react(self) -> None:
+        if self.app_mode != "main":
+            return
+        if not self.selected_message_id or not self.selected_conversation_id:
+            self._set_status("Select a message first")
+            return
+        self.push_screen(PromptScreen("Add reaction emoji", ":thumbsup:"), self._add_reaction)
+
+    def action_unreact(self) -> None:
+        if self.app_mode != "main":
+            return
+        if not self.selected_message_id or not self.selected_conversation_id:
+            self._set_status("Select a message first")
+            return
+        self.push_screen(PromptScreen("Remove reaction emoji", ":thumbsup:"), self._remove_reaction)
+
+    def _add_reaction(self, emoji: str | None) -> None:
+        if emoji and self.selected_conversation_id and self.selected_message_id and self.client:
+            conversation = self.db.get_conversation(self.selected_conversation_id)
+            if conversation:
+                self.client.add_reaction(conversation.chat_id, self.selected_message_id, emoji)
+                self.action_refresh()
+
+    def _remove_reaction(self, emoji: str | None) -> None:
+        if emoji and self.selected_conversation_id and self.selected_message_id and self.client:
+            conversation = self.db.get_conversation(self.selected_conversation_id)
+            if conversation:
+                self.client.remove_reaction(conversation.chat_id, self.selected_message_id, emoji)
+                self.action_refresh()
+
+    @work(exclusive=True, thread=True)
+    def action_refresh(self) -> None:
+        if not self.sync_engine:
+            return
+        result = self.sync_engine.sync_once()
+        self.call_from_thread(self._apply_sync_result, result)
+
+    def _apply_sync_result(self, result) -> None:
+        if self.app_mode != "main":
+            return
+        self.query_one("#conversations", ConversationList).set_items(result.conversations)
+        for error in result.errors:
+            self._set_status(error)
+        if not self.selected_conversation_id and result.conversations:
+            self.selected_conversation_id = result.conversations[0].conversation_id
+            self.render_selected_conversation()
+        for event in result.events:
+            conversation = self.db.get_conversation(event.conversation_id)
+            if conversation:
+                self.notifier.publish(conversation.title, event.summary, event)
+        self._set_status(f"Synced {len(result.conversations)} conversations, {len(result.events)} new events")
+
+    @on(ConversationSelected)
+    def handle_conversation_selected(self, event: ConversationSelected) -> None:
+        if self.app_mode != "main":
+            return
+        self.selected_conversation_id = event.conversation_id
+        self.selected_message_id = None
+        self.render_selected_conversation()
+
+    @on(MessageSelected)
+    def handle_message_selected(self, event: MessageSelected) -> None:
+        if self.app_mode != "main":
+            return
+        self.selected_message_id = event.message_id
+        conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
+        if conversation:
+            self._set_status(f"Viewing {conversation.title} | message {event.message_id}")
+
+    @on(Input.Submitted, "#composer")
+    def send_message(self, event: Input.Submitted) -> None:
+        if self.app_mode != "main" or not self.client:
+            return
+        text = event.value.strip()
+        if not text or not self.selected_conversation_id:
+            return
+        conversation = self.db.get_conversation(self.selected_conversation_id)
+        if not conversation:
+            return
+        sent_message_id = ""
+        if conversation.kind == "channel" and conversation.channel_unique_name:
+            sent_message_id = self.client.send_channel_message(
+                conversation.channel_unique_name,
+                text,
+                reply_to=self.reply_target,
+            )
+        else:
+            sent_message_id = self.client.send_chat_message(
+                conversation.chat_id,
+                text,
+                reply_to=self.reply_target,
+            )
+        if sent_message_id:
+            self.db.upsert_message(
+                Message(
+                    message_id=sent_message_id,
+                    conversation_id=conversation.conversation_id,
+                    sender_id="me",
+                    sender_name="Me",
+                    sent_at=datetime.now(timezone.utc).isoformat(),
+                    text=text,
+                    reply_to=self.reply_target,
+                    is_outbound=True,
+                    raw_payload={"id": sent_message_id, "content": {"text": text}},
+                )
+            )
+        event.input.value = ""
+        self.reply_target = None
+        self.action_refresh()
+
+    def render_selected_conversation(self) -> None:
+        if not self.selected_conversation_id:
+            return
+        messages = self.db.list_messages(self.selected_conversation_id, limit=100)
+        self.query_one("#messages", MessageList).set_items(
+            messages,
+            selected_message_id=self.selected_message_id,
+        )
+        if messages and self.selected_message_id is None:
+            self.selected_message_id = messages[-1].message_id
+        conversation = self.db.get_conversation(self.selected_conversation_id)
+        if conversation:
+            self._set_status(f"Viewing {conversation.title}")
+
+    def _set_status(self, text: str) -> None:
+        self.query_one("#status", Static).update(text)

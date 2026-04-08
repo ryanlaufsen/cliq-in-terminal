@@ -1,0 +1,217 @@
+import asyncio
+from pathlib import Path
+
+from textual.app import App, ComposeResult
+
+from cliq_terminal.config import AppConfig
+from cliq_terminal.models import Conversation, Message
+from cliq_terminal.store.db import Database
+from cliq_terminal.sync.engine import SyncResult
+from cliq_terminal.ui.app import CliqTerminalApp
+from cliq_terminal.ui.app import ConversationList, MessageList
+
+
+class _ConversationListTestApp(App[None]):
+    def compose(self) -> ComposeResult:
+        yield ConversationList(id="conversations")
+
+
+def _make_config(tmp_path: Path, **overrides: str) -> AppConfig:
+    base = {
+        "client_id": "",
+        "client_secret": "",
+        "redirect_uri": "http://localhost:8765/callback",
+        "refresh_token": "",
+        "accounts_base": "https://accounts.zoho.com",
+        "api_base": "https://cliq.zoho.com",
+        "poll_interval_seconds": 30,
+        "focus_policy": "notify_on_unknown",
+        "terminal_title": "Cliq in Terminal",
+        "db_path": tmp_path / "cliq.sqlite3",
+        "token_path": tmp_path / "tokens.json",
+    }
+    base.update(overrides)
+    return AppConfig(**base)
+
+
+def test_conversation_list_can_refresh_items_without_duplicate_ids() -> None:
+    conversations = [
+        Conversation(
+            conversation_id="chat:1",
+            source_id="1",
+            kind="dm",
+            title="Alex",
+            chat_id="1",
+        ),
+        Conversation(
+            conversation_id="chat:2",
+            source_id="2",
+            kind="group",
+            title="Engineering",
+            chat_id="2",
+        ),
+    ]
+
+    async def exercise() -> None:
+        app = _ConversationListTestApp()
+        async with app.run_test() as pilot:
+            conversation_list = app.query_one("#conversations", ConversationList)
+            conversation_list.set_items(conversations)
+            conversation_list.set_items(conversations)
+            await pilot.pause()
+            await pilot.pause()
+
+            items = list(conversation_list.query("ListItem"))
+            assert len(items) == 2
+            assert [item.name for item in items] == ["chat:1", "chat:2"]
+
+    asyncio.run(exercise())
+
+
+def test_app_starts_in_auth_mode_when_required_config_is_missing(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(_make_config(tmp_path), db)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                summary = str(app.query_one("#auth_summary").renderable)
+                assert app.app_mode == "auth"
+                assert "Missing required config" in summary
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Hello from cache",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                messages = app.query_one("#messages", MessageList)
+                status = str(app.query_one("#status").renderable)
+                message_items = list(messages.query("ListItem"))
+                message_label = message_items[-1].query_one("Label")
+                assert app.app_mode == "main"
+                assert app.selected_conversation_id == "chat:1"
+                assert "Hello from cache" in str(message_label.renderable)
+                assert "Viewing Alex" in status
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_reply_targets_highlighted_message_instead_of_last_rendered_message(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="First",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m2",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:01:00Z",
+                        text="Second",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                message_list = app.query_one("#messages", MessageList)
+                assert app.selected_message_id == "m2"
+
+                message_list.index = 0
+                await pilot.pause()
+
+                assert app.selected_message_id == "m1"
+
+                app.action_reply()
+
+                assert app.reply_target == "m1"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())

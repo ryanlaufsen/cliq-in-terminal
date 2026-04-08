@@ -1,0 +1,106 @@
+﻿# Devlog
+
+## Current MVP status
+- Project scaffold is in place for a Zoho Cliq terminal client.
+- Core modules exist for config, OAuth token refresh, REST client, SQLite cache, sync engine, Textual UI, notifications, and tests.
+- README documents the OAuth setup, required scopes, local config, and run flow.
+- Local automated tests are passing from the checked-in virtual environment.
+- App-level Textual startup and cached-render smoke tests are now passing locally.
+- The code has not yet been validated against a live Zoho tenant from this machine.
+
+## Next steps
+- [x] Install Python 3.12 on this machine and run the local test suite.
+- [x] Fix any environment or dependency issues uncovered by the first real execution.
+- [x] Launch the TUI locally to catch runtime issues in Textual event handling and widget updates.
+- [x] Add better message selection semantics so reply/react targets are explicit instead of defaulting to the last rendered message.
+- [ ] Verify Zoho scope requirements and live API payload shapes against a real tenant.
+- [ ] Harden sync behavior with clearer unread tracking, mark-read refresh, and failure/backoff status in the UI.
+- [ ] Improve focus detection per platform and document terminal-specific caveats after live testing.
+- [ ] Add more tests around sync notifications, channel routing, and outbound message reconciliation.
+
+## Known likely follow-ups
+- Confirm whether additional Zoho scopes are required for posting messages or managing reactions.
+- Confirm exact reaction payload shape across chats and channels.
+- Confirm whether channel reply payloads accept `reply_to` uniformly.
+- Replace placeholder outbound sender identity with the authenticated user profile once available from the API.
+
+## Implemented so far
+
+### Project foundation
+- Packaged the app as a Python 3.12 project with console entry points for both the main TUI and an auth bootstrap helper.
+- Kept the dependency footprint small around `httpx` and `textual`, with `pytest` configured as the dev test dependency.
+- Added environment-based configuration loading from `.env` for OAuth, API base URLs, polling, local storage paths, notification behavior, and terminal title.
+
+### Local architecture and state
+- Added typed models for conversations, messages, reactions, and sync events.
+- Built a SQLite store for normalized conversations, cached messages, reaction snapshots, sync state, and notification dedupe.
+- Implemented idempotent message and conversation upserts so repeated polling does not duplicate rows.
+- Stored reaction summaries separately per message so the sync engine can detect reaction changes over time.
+
+### Official Zoho auth flow
+- Implemented OAuth around Zoho's official auth and token endpoints only.
+- Added a first-run in-app authentication screen when no refresh token is available.
+- Added a localhost callback server on `127.0.0.1:8765` to capture the authorization code.
+- Implemented token exchange, persisted refresh/access token metadata locally, and wrote the refresh token back into `.env`.
+- Added `cliq-terminal-auth` as a fallback helper for auth bootstrapping outside the full TUI.
+
+### API client coverage
+- Implemented official REST wrappers for chat listing, joined channel listing, message history, message send, channel message send, reaction read, reaction add, and reaction delete.
+- Normalized DMs and group chats from the chats API into a shared conversation model.
+- Normalized channels from the channels API into the same local conversation model while preserving both `chat_id` and `channel_unique_name`.
+- Routed channel history and reaction access through the underlying `chat_id`, while keeping channel sends on the channel-specific route.
+- Normalized message payloads into a single message model with text, sender, reply target, and reaction summary fields.
+
+### Sync behavior
+- Implemented a polling-based sync engine for the MVP instead of relying on unofficial real-time mechanisms.
+- Added conversation refresh across chats and channels, followed by message reconciliation into the local cache.
+- Suppressed first-sync notifications so historical messages do not alert on initial load.
+- Detect reaction changes by diffing the latest fetched reaction summary against the cached prior version.
+- Added partial-failure handling so one failing upstream call does not wipe out otherwise usable data.
+- Added failure counting and backoff calculation hooks for repeated sync problems.
+
+### Terminal UI
+- Built a Textual shell with:
+  - auth/setup mode
+  - conversation list
+  - message history pane
+  - composer
+  - footer and status area
+- Added keyboard actions for refresh, focus switching, auth start, reply mode, add reaction, remove reaction, cancel, and quit.
+- Implemented optimistic local insertion of newly sent outbound messages before the next sync completes.
+- Replaced passive message log rendering with an explicitly selectable message list so reply/react targets come from the highlighted message.
+- Render reaction summaries inline in the message list.
+- Added modal prompts for reaction input.
+
+### Notifications and focus behavior
+- Added notification dedupe backed by SQLite so repeated polling does not re-alert on the same event.
+- Wired notifications to both new inbound messages and reaction-change events.
+- Implemented best-effort focus tracking using Textual focus and blur events.
+- Added explicit fallback policy when focus cannot be determined:
+  - `notify_on_unknown`
+  - `suppress_on_unknown`
+- Added platform-specific notification dispatch for Windows, macOS, and Linux.
+
+### Documentation and tests
+- Expanded `README.md` with setup, scopes, OAuth flow, keyboard shortcuts, local state paths, notification behavior, and limitations.
+- Added `.env.example` so required configuration is explicit.
+- Added tests for normalization, store idempotency/dedupe, reaction diffing, and partial sync failure handling.
+- Added a UI regression test covering repeated conversation list refreshes.
+- Added app-level Textual smoke tests covering auth-mode startup and cached conversation rendering in main mode.
+- Added a UI regression test proving reply mode targets the explicitly highlighted message rather than the most recently rendered one.
+
+### Current validation state
+- The repository structure and entry points are in place for local execution.
+- Confirmed Python 3.12 is available locally via `.venv`.
+- Updated test instructions to use `.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q`, which works without requiring shell activation.
+- Ran the full test suite successfully from the checked-in virtual environment.
+- Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
+
+## Latest work log
+- Fixed a Textual `DuplicateIds` runtime crash caused by reusing deterministic `ListItem` IDs during conversation list refresh.
+- Changed conversation list refreshes to coalesce pending updates across a post-refresh boundary so Textual can finish removals before remounting rows.
+- Added a regression test to prove repeated conversation refreshes do not duplicate rows or raise DOM ID errors.
+- Added app-level startup smoke coverage for auth mode and main-mode cached rendering.
+- Replaced the message pane with an explicitly selectable list and added a `v` shortcut to focus it.
+- Wired message highlight events into reply targeting so replies and reactions operate on the selected message instead of the last rendered one.
+- Revalidated the suite after the latest UI changes: `17` tests passing.
