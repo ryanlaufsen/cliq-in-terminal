@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.events import AppBlur, AppFocus
 from textual.message import Message as TextualMessage
 from textual.reactive import reactive
@@ -251,13 +251,14 @@ class CliqTerminalApp(App[None]):
         margin: 0 0 1 0;
     }
 
-    #auth_url_label {
+    #auth_url_row {
+        height: auto;
         margin: 1 0 0 0;
     }
 
     #auth_url {
         height: 8;
-        margin: 1 0;
+        margin: 1 0 0 0;
         padding: 1 2;
         border: round #888;
         background: #11161b;
@@ -266,7 +267,7 @@ class CliqTerminalApp(App[None]):
 
     #auth_actions {
         height: auto;
-        margin: 1 0 0 0;
+        width: auto;
     }
 
     #start_auth {
@@ -360,20 +361,22 @@ class CliqTerminalApp(App[None]):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield Container(
-            Vertical(
+            VerticalScroll(
                 Static("Zoho Cliq Setup", id="auth_title"),
                 Static("Connect your account once and the app will keep using the saved refresh token.", id="auth_intro", classes="panel_hint"),
                 Static("", id="auth_summary"),
                 Static("Use the button below to start OAuth in your browser. If auto-open fails, copy the URL manually.", id="auth_hint", classes="panel_hint"),
-                Static("Consent URL", id="auth_url_label", classes="panel_title"),
-                Static("", id="auth_url"),
                 Horizontal(
-                    Button("Start OAuth", id="start_auth", variant="primary"),
-                    Button("Copy URL", id="copy_auth_url"),
-                    Button("Open URL", id="open_auth_url"),
-                    Button("Retry Load", id="retry_auth"),
-                    id="auth_actions",
+                    Static("Consent URL", id="auth_url_label", classes="panel_title"),
+                    Horizontal(
+                        Button("Start OAuth", id="start_auth", variant="primary"),
+                        Button("Copy URL", id="copy_auth_url"),
+                        Button("Retry Load", id="retry_auth"),
+                        id="auth_actions",
+                    ),
+                    id="auth_url_row",
                 ),
+                Static("", id="auth_url"),
                 id="auth_panel",
             ),
             Horizontal(
@@ -490,16 +493,6 @@ class CliqTerminalApp(App[None]):
         self.copy_to_clipboard(auth_url)
         self._set_status("Copied auth URL to clipboard")
 
-    def action_open_auth_url(self) -> None:
-        if self.app_mode != "auth":
-            return
-        auth_url = self._current_auth_url()
-        if not auth_url:
-            self._set_status("No auth URL available to open")
-            return
-        self.open_url(auth_url)
-        self._set_status("Opened auth URL in browser")
-
     @on(Button.Pressed, "#start_auth")
     def handle_start_auth_button(self, _: Button.Pressed) -> None:
         self.start_auth_flow()
@@ -507,10 +500,6 @@ class CliqTerminalApp(App[None]):
     @on(Button.Pressed, "#copy_auth_url")
     def handle_copy_auth_url_button(self, _: Button.Pressed) -> None:
         self.action_copy_auth_url()
-
-    @on(Button.Pressed, "#open_auth_url")
-    def handle_open_auth_url_button(self, _: Button.Pressed) -> None:
-        self.action_open_auth_url()
 
     @on(Button.Pressed, "#retry_auth")
     def handle_retry_auth_button(self, _: Button.Pressed) -> None:
