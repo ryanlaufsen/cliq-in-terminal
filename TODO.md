@@ -5,6 +5,8 @@ The following things need to be fixed when you (the agent) find the time to slot
 
 ### List of small fixes
 1. I can see DMs and group chats, but not channels.
+2. Add a way to set client ID and secret within the app (not in .env).
+3. Add a way to log out of the current account. The screen to log in via client ID and secret should be shown if not logged in.
 
 ## Breaking changes
 
