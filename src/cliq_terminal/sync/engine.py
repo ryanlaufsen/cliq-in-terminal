@@ -29,6 +29,7 @@ class SyncEngine:
         events: list[SyncEvent] = []
         errors: list[str] = []
         conversations: list[Conversation] = []
+        local_muted_ids = self.db.get_local_muted_conversation_ids()
         cached_channels = self._cached_channel_conversations()
         had_previous_sync = bool(self.db.get_sync_value("last_sync_at"))
         chats: list[Conversation] = []
@@ -78,7 +79,7 @@ class SyncEngine:
         for conversation in conversations:
             try:
                 self.db.upsert_conversation(conversation)
-                if conversation_is_muted(conversation):
+                if conversation_is_muted(conversation, local_muted_ids):
                     continue
                 events.extend(self._sync_conversation(conversation, emit_notifications=had_previous_sync))
             except Exception as exc:  # noqa: BLE001 - keep UI resilient
@@ -179,7 +180,9 @@ class SyncEngine:
         return "GET /channels" in text and "request_limit_exceeded" in text
 
 
-def conversation_is_muted(conversation: Conversation) -> bool:
+def conversation_is_muted(conversation: Conversation, local_muted_ids: set[str] | None = None) -> bool:
+    if local_muted_ids and conversation.conversation_id in local_muted_ids:
+        return True
     try:
         payload = json.loads(conversation.raw_json or "{}")
     except json.JSONDecodeError:

@@ -146,6 +146,49 @@ class ReactionPickerScreen(ModalScreen[str | None]):
         self.action_cancel()
 
 
+class MutedConversationScreen(ModalScreen[str | None]):
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "submit", "Unhide"),
+    ]
+
+    def __init__(self, conversations: list[Conversation]) -> None:
+        super().__init__()
+        self.conversations = conversations
+
+    def compose(self) -> ComposeResult:
+        options = [
+            (f"{conversation.title} [{conversation.kind}]", conversation.conversation_id)
+            for conversation in self.conversations
+        ]
+        first_value = options[0][1] if options else Select.BLANK
+        yield Container(
+            Label("Locally muted conversations", id="muted_conversation_title"),
+            Select(options, allow_blank=False, value=first_value, id="muted_conversation_select"),
+            Horizontal(
+                Button("Unhide", id="muted_conversation_apply", variant="primary"),
+                Button("Cancel", id="muted_conversation_cancel"),
+                id="muted_conversation_actions",
+            ),
+            id="muted_conversation_dialog",
+        )
+
+    def action_submit(self) -> None:
+        value = self.query_one("#muted_conversation_select", Select).value
+        self.dismiss(value if isinstance(value, str) else None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#muted_conversation_apply")
+    def handle_apply(self, _: Button.Pressed) -> None:
+        self.action_submit()
+
+    @on(Button.Pressed, "#muted_conversation_cancel")
+    def handle_cancel(self, _: Button.Pressed) -> None:
+        self.action_cancel()
+
+
 class ConversationSelected(TextualMessage):
     def __init__(self, conversation_id: str) -> None:
         self.conversation_id = conversation_id
@@ -362,6 +405,27 @@ class CliqTerminalApp(App[None]):
         color: #f6f8fa;
     }
 
+    #muted_conversation_dialog {
+        width: 70;
+        height: 10;
+        padding: 1 2;
+        border: round #f0c674;
+        background: #20262e;
+        color: #f6f8fa;
+    }
+
+    #muted_conversation_title {
+        margin: 0 0 1 0;
+    }
+
+    #muted_conversation_select {
+        margin: 0 0 1 0;
+    }
+
+    #muted_conversation_apply {
+        margin: 0 1 0 0;
+    }
+
     #reaction_picker_title {
         margin: 0 0 1 0;
     }
@@ -510,6 +574,8 @@ class CliqTerminalApp(App[None]):
         Binding("+", "react", "Add Reaction"),
         Binding("-", "unreact", "Remove Reaction"),
         Binding("o", "open_attachment", "Open Attachment"),
+        Binding("M", "mute_conversation_locally", "Mute Locally"),
+        Binding("u", "manage_muted_conversations", "Muted List"),
         Binding("a", "start_auth", "Authenticate"),
         Binding("y", "copy_auth_url", "Copy Auth URL"),
     ]
@@ -626,6 +692,8 @@ class CliqTerminalApp(App[None]):
             "react",
             "unreact",
             "open_attachment",
+            "mute_conversation_locally",
+            "manage_muted_conversations",
         }
         if self.app_mode == "auth" and action in main_only_actions:
             return False
@@ -879,6 +947,36 @@ class CliqTerminalApp(App[None]):
             return
         self.open_selected_attachment()
 
+    def action_mute_conversation_locally(self) -> None:
+        if self.app_mode != "main" or not self.selected_conversation_id:
+            self._set_status("Select a conversation first")
+            return
+        conversation = self.db.get_conversation(self.selected_conversation_id)
+        if not conversation:
+            self._set_status("Select a conversation first")
+            return
+        self.db.set_local_conversation_muted(conversation.conversation_id, True)
+        self.selected_message_id = None
+        self._refresh_visible_conversations_from_cache()
+        self._set_status(f"Muted locally: {conversation.title}")
+
+    def action_manage_muted_conversations(self) -> None:
+        if self.app_mode != "main":
+            return
+        muted_ids = self.db.get_local_muted_conversation_ids()
+        if not muted_ids:
+            self._set_status("No locally muted conversations")
+            return
+        conversations = [
+            conversation
+            for conversation in self.db.list_conversations()
+            if conversation.conversation_id in muted_ids
+        ]
+        if not conversations:
+            self._set_status("No locally muted conversations")
+            return
+        self.push_screen(MutedConversationScreen(conversations), self._unmute_local_conversation)
+
     def _add_reaction(self, emoji: str | None) -> None:
         if emoji and not is_valid_reaction_shortcode(emoji):
             self._set_status("Select a valid reaction shortcode")
@@ -920,23 +1018,7 @@ class CliqTerminalApp(App[None]):
     def _apply_sync_result(self, result) -> None:
         if self.app_mode != "main":
             return
-        visible_conversations = self._visible_conversations(result.conversations)
-        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
-        if self.selected_conversation_id and not any(
-            conversation.conversation_id == self.selected_conversation_id for conversation in visible_conversations
-        ):
-            self.selected_conversation_id = visible_conversations[0].conversation_id if visible_conversations else None
-            self.selected_message_id = None
-        if not self.selected_conversation_id and visible_conversations:
-            self.selected_conversation_id = visible_conversations[0].conversation_id
-            self.render_selected_conversation()
-            self.action_focus_messages()
-        elif not visible_conversations:
-            self.query_one("#messages", MessageList).set_items([])
-            self._refresh_attachment_actions()
-            self._set_status("All visible conversations are muted")
-        else:
-            self.render_selected_conversation()
+        self._refresh_visible_conversations(result.conversations, focus_if_selected_missing=True)
         for event in result.events:
             conversation = self.db.get_conversation(event.conversation_id)
             if conversation:
@@ -1057,7 +1139,49 @@ class CliqTerminalApp(App[None]):
 
     def _visible_conversations(self, conversations: list[Conversation] | None = None) -> list[Conversation]:
         source = conversations if conversations is not None else self.db.list_conversations()
-        return [conversation for conversation in source if not conversation_is_muted(conversation)]
+        local_muted_ids = self.db.get_local_muted_conversation_ids()
+        return [conversation for conversation in source if not conversation_is_muted(conversation, local_muted_ids)]
+
+    def _refresh_visible_conversations(self, conversations: list[Conversation] | None = None, *, focus_if_selected_missing: bool = False) -> None:
+        visible_conversations = self._visible_conversations(conversations)
+        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
+        selected_was_hidden = False
+        if self.selected_conversation_id and not any(
+            conversation.conversation_id == self.selected_conversation_id for conversation in visible_conversations
+        ):
+            self.selected_conversation_id = visible_conversations[0].conversation_id if visible_conversations else None
+            self.selected_message_id = None
+            selected_was_hidden = True
+        if not self.selected_conversation_id and visible_conversations:
+            self.selected_conversation_id = visible_conversations[0].conversation_id
+            self.render_selected_conversation()
+            if focus_if_selected_missing or selected_was_hidden:
+                self.action_focus_messages()
+            return
+        if not visible_conversations:
+            self.query_one("#messages", MessageList).set_items([])
+            self._refresh_attachment_actions()
+            self._set_status("All visible conversations are muted")
+            return
+        self.render_selected_conversation()
+        if focus_if_selected_missing and selected_was_hidden:
+            self.action_focus_messages()
+
+    def _refresh_visible_conversations_from_cache(self) -> None:
+        self._refresh_visible_conversations(self.db.list_conversations(), focus_if_selected_missing=True)
+
+    def _unmute_local_conversation(self, conversation_id: str | None) -> None:
+        if not conversation_id:
+            return
+        conversation = self.db.get_conversation(conversation_id)
+        self.db.set_local_conversation_muted(conversation_id, False)
+        self._refresh_visible_conversations_from_cache()
+        if conversation:
+            self.selected_conversation_id = conversation_id
+            self.selected_message_id = None
+            self.render_selected_conversation()
+            self.action_focus_messages()
+            self._set_status(f"Unmuted locally: {conversation.title}")
 
     @on(Button.Pressed, "#open_attachment")
     def handle_open_attachment_button(self, _: Button.Pressed) -> None:

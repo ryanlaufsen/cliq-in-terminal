@@ -114,6 +114,19 @@ def test_attachment_rows_prefer_payload_display_text_on_read() -> None:
         db.close()
 
 
+def test_local_muted_conversation_ids_round_trip() -> None:
+    db = Database(":memory:")
+    try:
+        assert db.get_local_muted_conversation_ids() == set()
+        db.set_local_conversation_muted("chat:1", True)
+        db.set_local_conversation_muted("channel:9", True)
+        assert db.get_local_muted_conversation_ids() == {"chat:1", "channel:9"}
+        db.set_local_conversation_muted("chat:1", False)
+        assert db.get_local_muted_conversation_ids() == {"channel:9"}
+    finally:
+        db.close()
+
+
 def test_notification_manager_dedupes_repeated_events(monkeypatch) -> None:
     db = Database(":memory:")
     sent: list[tuple[str, str]] = []

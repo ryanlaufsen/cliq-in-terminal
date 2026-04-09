@@ -396,3 +396,32 @@ def test_sync_once_fetches_messages_when_muted_interval_is_inactive() -> None:
         assert client.calls == ["1", "chat-9"]
     finally:
         db.close()
+
+
+def test_sync_once_skips_message_fetch_for_locally_muted_chat() -> None:
+    db = Database(":memory:")
+    try:
+        client = _MutedConversationClient()
+        db.set_local_conversation_muted("chat:1", True)
+
+        def unmuted_channels(oldest_non_channel_at: str | None = None) -> list[Conversation]:
+            return [
+                Conversation(
+                    conversation_id="channel:9",
+                    source_id="9",
+                    kind="channel",
+                    title="Engineering",
+                    chat_id="chat-9",
+                    channel_unique_name="engineering",
+                    raw_json='{"muted_interval":"2022-12-01T16:52:46-08:00"}',
+                )
+            ]
+
+        client.list_channels = unmuted_channels
+
+        result = SyncEngine(db, client).sync_once()
+
+        assert client.calls == ["chat-9"]
+        assert {conversation.conversation_id for conversation in result.conversations} == {"channel:9", "chat:1"}
+    finally:
+        db.close()

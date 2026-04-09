@@ -8,6 +8,8 @@ from pathlib import Path
 from cliq_terminal.api.client import message_text_from_payload
 from cliq_terminal.models import Conversation, Message, ReactionSummary, SyncEvent
 
+LOCAL_MUTED_CONVERSATIONS_KEY = "local_muted_conversations"
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -250,6 +252,24 @@ class Database:
         with self._lock:
             row = self.conn.execute("SELECT value FROM sync_state WHERE key = ?", (key,)).fetchone()
         return row[0] if row else default
+
+    def get_local_muted_conversation_ids(self) -> set[str]:
+        raw_value = self.get_sync_value(LOCAL_MUTED_CONVERSATIONS_KEY, "[]")
+        try:
+            values = json.loads(raw_value)
+        except json.JSONDecodeError:
+            return set()
+        if not isinstance(values, list):
+            return set()
+        return {str(value) for value in values if str(value).strip()}
+
+    def set_local_conversation_muted(self, conversation_id: str, muted: bool) -> None:
+        ids = self.get_local_muted_conversation_ids()
+        if muted:
+            ids.add(conversation_id)
+        else:
+            ids.discard(conversation_id)
+        self.set_sync_value(LOCAL_MUTED_CONVERSATIONS_KEY, json.dumps(sorted(ids)))
 
     def has_seen_notification(self, dedupe_key: str) -> bool:
         with self._lock:

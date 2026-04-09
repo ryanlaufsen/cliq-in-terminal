@@ -12,6 +12,7 @@ A local CLI/TUI client for Zoho Cliq built around Zoho's official OAuth 2.0 and 
 - Poll for new messages and reaction changes with SQLite-backed dedupe
 - Skip message-history polling for conversations whose list payload marks them as currently muted
 - Hide currently muted conversations from the visible conversation list while retaining their cached local state
+- Fall back to a local mute registry for chats if Zoho does not expose chat mute state in official read payloads
 - Resume from local cache on startup
 - Integrated first-run OAuth flow inside the app when no refresh token is configured
 - Send desktop notifications when the app is not focused
@@ -106,6 +107,8 @@ cliq-terminal-auth
 - `+`: add reaction to the selected message
 - `-`: remove your reaction from the selected message
 - `o`: open the selected attachment in your browser
+- `M`: locally mute and hide the selected conversation
+- `u`: open the list of locally muted conversations and unhide one
 - `q`: quit
 
 ## Focus and Notification Behavior
@@ -171,3 +174,4 @@ For the full test inventory, grouped run order, and parallel PowerShell job exam
 - Windows notifications are best effort and may vary by host terminal and desktop policy.
 - Rich attachment rendering is still intentionally minimal: file/image messages render as attachment labels plus any comment text, and opening the file downloads it via the official API before handing it to the browser.
 - Muted-conversation sync suppression depends on Zoho including mute metadata in the list payload. Live channel payloads on this tenant include `muted_interval`; sampled `/chats` payloads currently do not.
+- Because sampled `/chats` payloads on this tenant do not expose mute state, muted DMs/group chats currently use a local fallback mute registry inside the app rather than true upstream mute-state discovery.
