@@ -12,7 +12,7 @@ from textual.events import AppBlur, AppFocus
 from textual.message import Message as TextualMessage
 from textual.reactive import reactive
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Static
+from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Select, Static
 
 from cliq_terminal.api.client import ZohoCliqClient
 from cliq_terminal.auth.coordinator import AuthCoordinator, AuthStatus, update_env_value
@@ -25,6 +25,16 @@ from cliq_terminal.sync.engine import SyncEngine
 
 
 THEME_PREFERENCE_KEY = "ui.theme"
+REACTION_SHORTCODES: tuple[tuple[str, str], ...] = (
+    (":thumbsup:", ":thumbsup:"),
+    (":thumbsdown:", ":thumbsdown:"),
+    (":smile:", ":smile:"),
+    (":heart:", ":heart:"),
+    (":tada:", ":tada:"),
+    (":rocket:", ":rocket:"),
+    (":eyes:", ":eyes:"),
+    (":fire:", ":fire:"),
+)
 
 
 class PromptScreen(ModalScreen[str | None]):
@@ -50,6 +60,45 @@ class PromptScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+class ReactionPickerScreen(ModalScreen[str | None]):
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "submit", "Apply"),
+    ]
+
+    def __init__(self, title: str, *, selected: str = ":thumbsup:") -> None:
+        super().__init__()
+        self.title_text = title
+        self.selected = selected if is_valid_reaction_shortcode(selected) else REACTION_SHORTCODES[0][1]
+
+    def compose(self) -> ComposeResult:
+        yield Container(
+            Label(self.title_text, id="reaction_picker_title"),
+            Select(REACTION_SHORTCODES, allow_blank=False, value=self.selected, id="reaction_select"),
+            Horizontal(
+                Button("Apply", id="reaction_apply", variant="primary"),
+                Button("Cancel", id="reaction_cancel"),
+                id="reaction_picker_actions",
+            ),
+            id="reaction_picker_dialog",
+        )
+
+    def action_submit(self) -> None:
+        value = self.query_one("#reaction_select", Select).value
+        self.dismiss(value if isinstance(value, str) else None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#reaction_apply")
+    def handle_apply(self, _: Button.Pressed) -> None:
+        self.action_submit()
+
+    @on(Button.Pressed, "#reaction_cancel")
+    def handle_cancel(self, _: Button.Pressed) -> None:
+        self.action_cancel()
 
 
 class ConversationSelected(TextualMessage):
@@ -223,6 +272,27 @@ class CliqTerminalApp(App[None]):
         border: round #f0c674;
         background: #20262e;
         color: #f6f8fa;
+    }
+
+    #reaction_picker_dialog {
+        width: 60;
+        height: 10;
+        padding: 1 2;
+        border: round #f0c674;
+        background: #20262e;
+        color: #f6f8fa;
+    }
+
+    #reaction_picker_title {
+        margin: 0 0 1 0;
+    }
+
+    #reaction_select {
+        margin: 0 0 1 0;
+    }
+
+    #reaction_apply {
+        margin: 0 1 0 0;
     }
 
     #auth_panel {
@@ -622,7 +692,7 @@ class CliqTerminalApp(App[None]):
         if not self.selected_message_id or not self.selected_conversation_id:
             self._set_status("Select a message first")
             return
-        self.push_screen(PromptScreen("Add reaction emoji", ":thumbsup:"), self._add_reaction)
+        self.push_screen(ReactionPickerScreen("Add reaction", selected=":thumbsup:"), self._add_reaction)
 
     def action_unreact(self) -> None:
         if self.app_mode != "main":
@@ -630,9 +700,12 @@ class CliqTerminalApp(App[None]):
         if not self.selected_message_id or not self.selected_conversation_id:
             self._set_status("Select a message first")
             return
-        self.push_screen(PromptScreen("Remove reaction emoji", ":thumbsup:"), self._remove_reaction)
+        self.push_screen(ReactionPickerScreen("Remove reaction", selected=":thumbsup:"), self._remove_reaction)
 
     def _add_reaction(self, emoji: str | None) -> None:
+        if emoji and not is_valid_reaction_shortcode(emoji):
+            self._set_status("Select a valid reaction shortcode")
+            return
         if emoji and self.selected_conversation_id and self.selected_message_id and self.client:
             conversation = self.db.get_conversation(self.selected_conversation_id)
             if conversation:
@@ -640,6 +713,9 @@ class CliqTerminalApp(App[None]):
                 self.action_refresh()
 
     def _remove_reaction(self, emoji: str | None) -> None:
+        if emoji and not is_valid_reaction_shortcode(emoji):
+            self._set_status("Select a valid reaction shortcode")
+            return
         if emoji and self.selected_conversation_id and self.selected_message_id and self.client:
             conversation = self.db.get_conversation(self.selected_conversation_id)
             if conversation:
@@ -746,3 +822,7 @@ class CliqTerminalApp(App[None]):
 
     def _set_status(self, text: str) -> None:
         self.query_one("#status", Static).update(text)
+
+
+def is_valid_reaction_shortcode(value: str) -> bool:
+    return value in {shortcode for _, shortcode in REACTION_SHORTCODES}

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from textual.app import App, ComposeResult
+from textual.widgets import Select
 
 from cliq_terminal.config import AppConfig
 from cliq_terminal.models import Conversation, Message
@@ -10,6 +11,7 @@ from cliq_terminal.store.db import Database
 from cliq_terminal.sync.engine import SyncResult
 from cliq_terminal.ui.app import CliqTerminalApp
 from cliq_terminal.ui.app import ConversationList, MessageList
+from cliq_terminal.ui.app import REACTION_SHORTCODES, ReactionPickerScreen
 
 
 class _ConversationListTestApp(App[None]):
@@ -420,6 +422,71 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
                 status = str(app.query_one("#status").renderable)
                 assert "errors: 1" in status
                 assert "retry in 60s" in status
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_reaction_picker_uses_curated_shortcode_options() -> None:
+    async def exercise() -> None:
+        app = App()
+        async with app.run_test() as pilot:
+            screen = ReactionPickerScreen("Add reaction", selected=":thumbsup:")
+            app.push_screen(screen)
+            await pilot.pause()
+            select = screen.query_one("#reaction_select", Select)
+            assert select.value == ":thumbsup:"
+            assert [value for _, value in REACTION_SHORTCODES] == [
+                value for _, value in select._options
+            ]
+
+    asyncio.run(exercise())
+
+
+def test_invalid_reaction_shortcode_is_rejected_before_api_call(tmp_path: Path, monkeypatch) -> None:
+    class _ReactionClient:
+        def __init__(self) -> None:
+            self.called = False
+
+        def add_reaction(self, chat_id: str, message_id: str, emoji: str) -> None:
+            self.called = True
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            fake_client = _ReactionClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                app.client = fake_client
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.selected_message_id = "m1"
+
+                app._add_reaction("not-a-shortcode")
+                await pilot.pause()
+
+                assert fake_client.called is False
+                assert "valid reaction shortcode" in str(app.query_one("#status").renderable)
         finally:
             db.close()
 
