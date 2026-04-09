@@ -648,7 +648,76 @@ def test_main_focus_shortcuts_are_disabled_while_muted_list_modal_is_open(tmp_pa
                 modal = app.screen
                 assert isinstance(modal, MutedConversationScreen)
 
+                await pilot.press("c")
+                await pilot.pause()
+                assert app.screen is modal
+
+                await pilot.press("v")
+                await pilot.pause()
+                assert app.screen is modal
+
                 await pilot.press("m")
+                await pilot.pause()
+
+                assert app.screen is modal
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_message_selected_events_are_ignored_while_muted_list_modal_is_open(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Visible",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+                modal = app.screen
+                assert isinstance(modal, MutedConversationScreen)
+
+                app.post_message(MessageSelected("m1"))
                 await pilot.pause()
 
                 assert app.screen is modal

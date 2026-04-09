@@ -875,15 +875,15 @@ class CliqTerminalApp(App[None]):
         self.action_refresh()
 
     def action_focus_conversations(self) -> None:
-        if self.app_mode == "main":
+        if self._main_interaction_available():
             self.query_one("#conversations", ConversationList).focus()
 
     def action_focus_messages(self) -> None:
-        if self.app_mode == "main":
+        if self._main_interaction_available():
             self.query_one("#messages", MessageList).focus()
 
     def action_focus_composer(self) -> None:
-        if self.app_mode == "main":
+        if self._main_interaction_available():
             self.query_one("#composer", Input).focus()
 
     def action_logout(self) -> None:
@@ -1041,7 +1041,7 @@ class CliqTerminalApp(App[None]):
 
     @on(ConversationSelected)
     def handle_conversation_selected(self, event: ConversationSelected) -> None:
-        if self.app_mode != "main":
+        if not self._main_interaction_available():
             return
         self.selected_conversation_id = event.conversation_id
         self.selected_message_id = None
@@ -1050,7 +1050,7 @@ class CliqTerminalApp(App[None]):
 
     @on(MessageSelected)
     def handle_message_selected(self, event: MessageSelected) -> None:
-        if self.app_mode != "main":
+        if not self._main_interaction_available():
             return
         if self.pending_selected_message_id and event.message_id != self.pending_selected_message_id:
             return
@@ -1405,6 +1405,8 @@ class CliqTerminalApp(App[None]):
             self._schedule_status_update(self._attachment_open_error_message(exc))
 
     def _refresh_attachment_actions(self) -> None:
+        if not self._main_interaction_available():
+            return
         actions = self.query_one("#attachment_actions", Horizontal)
         message = self._selected_message()
         if message and self._message_attachment(message):
@@ -1419,6 +1421,9 @@ class CliqTerminalApp(App[None]):
             if message.message_id == self.selected_message_id:
                 return message
         return None
+
+    def _main_interaction_available(self) -> bool:
+        return self.app_mode == "main" and not isinstance(self.screen, ModalScreen)
 
     @staticmethod
     def _message_attachment(message: Message) -> dict[str, object] | None:
