@@ -102,6 +102,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for `TODO.md` small fix 7: mentioned users currently render as raw `{@123456}` placeholders even though the live payloads already include a `mentions` array that can be resolved during message normalization.
 - Hardened the channel-list sync path so repeated `/channels` throttles now create a channel-specific retry window, reuse cached channel conversations during backoff, and stop hammering the endpoint on every sync.
 - Added sync regression coverage proving cached channels stay visible during channel-list throttling and that the sync engine skips `/channels` while the channel backoff window is still active.
 - Revalidated the suite after the channel-backoff pass: focused sync/UI checks passed first, then the full suite passed with `34` tests.
