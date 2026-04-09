@@ -105,6 +105,8 @@
 
 ## Latest work log
 - Started a Ralph-loop follow-up to the mute work: keep muted conversations cached for reversible local state, but hide them from the visible conversation list and fall back selection cleanly if the currently selected row becomes hidden.
+- Completed the muted-conversation UI follow-up by filtering currently muted conversations out of the visible list while leaving them cached locally, and by falling back to the first visible conversation if the previously selected row becomes hidden after a refresh.
+- Added UI regression coverage proving muted conversations stay out of the visible list and that selection/message rendering fall back cleanly to the first visible conversation, then revalidated the focused UI+sync suites before the full run.
 - Started a Ralph-loop pass on the new mute-sync TODO: live payload inspection shows `muted_interval` on channel list items, while the sampled `/chats` payloads on this tenant currently do not expose any mute field, so the next safe change is to skip message-history fetches for any conversation whose cached raw payload marks it as actively muted and document the current chat-payload limitation if it remains absent.
 - Completed `TODO.md` small fix 16 by teaching the sync engine to keep muted conversations in the list but skip `get_messages()` for any conversation whose cached list payload marks it as actively muted, including the far-future `muted_interval` values Zoho uses for effectively permanent channel mutes.
 - Added sync regression coverage for active-vs-inactive mute intervals, confirmed the focused sync suite passes, and documented the current live API caveat that sampled `/chats` payloads on this tenant do not yet expose mute metadata even though channel list payloads do.
