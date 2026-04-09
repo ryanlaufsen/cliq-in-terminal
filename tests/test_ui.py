@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from textual.app import App, ComposeResult
+from textual.events import AppFocus
 from textual.widgets import Select
 
 from cliq_terminal.config import AppConfig
@@ -467,6 +468,33 @@ def test_auth_mode_footer_shows_auth_actions_and_hides_logout(tmp_path: Path) ->
                 assert "start_auth" in actions
                 assert "copy_auth_url" in actions
                 assert "logout" not in actions
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_footer_recomposes_after_auth_finishes_while_app_was_unfocused(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(_make_config(tmp_path, client_id="client-id"), db)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                footer = app.query_one("Footer")
+                assert "Authenticate" in [child.description for child in footer.children]
+
+                app.app_focus = False
+                app.app_mode = "main"
+                await pilot.pause()
+                assert "Authenticate" in [child.description for child in footer.children]
+
+                app.app_focus = True
+                app.on_app_focus(AppFocus())
+                await pilot.pause()
+                descriptions = [child.description for child in footer.children]
+                assert "Authenticate" not in descriptions
+                assert "Log Out" in descriptions
         finally:
             db.close()
 

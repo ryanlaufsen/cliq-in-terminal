@@ -525,6 +525,7 @@ class CliqTerminalApp(App[None]):
     def on_app_focus(self, _: AppFocus) -> None:
         import os
         os.environ["TEXTUAL_APP_FOCUS"] = "1"
+        self.refresh_bindings()
 
     def on_app_blur(self, _: AppBlur) -> None:
         import os
