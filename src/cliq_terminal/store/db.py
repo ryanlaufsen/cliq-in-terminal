@@ -125,6 +125,30 @@ class Database:
             ).fetchone()
         return Conversation(**dict(row)) if row else None
 
+    def increment_unread_count(self, conversation_id: str, amount: int = 1) -> None:
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE conversations
+                SET unread_count = unread_count + ?
+                WHERE conversation_id = ?
+                """,
+                (amount, conversation_id),
+            )
+            self.conn.commit()
+
+    def clear_unread_count(self, conversation_id: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE conversations
+                SET unread_count = 0
+                WHERE conversation_id = ?
+                """,
+                (conversation_id,),
+            )
+            self.conn.commit()
+
     def upsert_message(self, message: Message) -> bool:
         with self._lock:
             existing = self.conn.execute(

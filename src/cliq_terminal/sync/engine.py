@@ -13,6 +13,8 @@ class SyncResult:
     events: list[SyncEvent]
     conversations: list[Conversation]
     errors: list[str]
+    failure_count: int = 0
+    backoff_seconds: int = 0
 
 
 class SyncEngine:
@@ -48,7 +50,13 @@ class SyncEngine:
         if conversations and not conversation_errors:
             self.failure_count = 0
             self.db.set_sync_value("last_sync_at", datetime.now(timezone.utc).isoformat())
-        return SyncResult(events=events, conversations=self.db.list_conversations(), errors=errors)
+        return SyncResult(
+            events=events,
+            conversations=self.db.list_conversations(),
+            errors=errors,
+            failure_count=self.failure_count,
+            backoff_seconds=self.backoff_seconds(30),
+        )
 
     def _sync_conversation(self, conversation: Conversation, *, emit_notifications: bool) -> list[SyncEvent]:
         prior_messages = {
@@ -64,6 +72,7 @@ class SyncEngine:
             previous = prior_messages.get(message.message_id)
             inserted = self.db.upsert_message(message)
             if inserted and emit_notifications and not message.is_outbound:
+                self.db.increment_unread_count(conversation.conversation_id)
                 events.append(
                     SyncEvent(
                         event_type="message",

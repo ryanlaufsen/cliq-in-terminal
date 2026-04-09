@@ -84,8 +84,9 @@ class ConversationList(ListView):
         self._refresh_scheduled = False
         for conversation in conversations:
             subtitle = conversation.recipient_summary or conversation.kind
+            unread_badge = f" ({conversation.unread_count} new)" if conversation.unread_count else ""
             item = ListItem(
-                Label(f"{conversation.title}\n[{conversation.kind}] {subtitle}", classes="conversation_label"),
+                Label(f"{conversation.title}{unread_badge}\n[{conversation.kind}] {subtitle}", classes="conversation_label"),
                 name=conversation.conversation_id,
             )
             self.append(item)
@@ -656,8 +657,6 @@ class CliqTerminalApp(App[None]):
         if self.app_mode != "main":
             return
         self.query_one("#conversations", ConversationList).set_items(result.conversations)
-        for error in result.errors:
-            self._set_status(error)
         if not self.selected_conversation_id and result.conversations:
             self.selected_conversation_id = result.conversations[0].conversation_id
             self.render_selected_conversation()
@@ -665,7 +664,11 @@ class CliqTerminalApp(App[None]):
             conversation = self.db.get_conversation(event.conversation_id)
             if conversation:
                 self.notifier.publish(conversation.title, event.summary, event)
-        self._set_status(f"Synced {len(result.conversations)} conversations, {len(result.events)} new events")
+        status = f"Synced {len(result.conversations)} conversations, {len(result.events)} new events"
+        if result.errors:
+            backoff_seconds = self.sync_engine.backoff_seconds(self.config.poll_interval_seconds) if self.sync_engine else self.config.poll_interval_seconds
+            status += f" | errors: {len(result.errors)} | retry in {backoff_seconds}s"
+        self._set_status(status)
 
     @on(ConversationSelected)
     def handle_conversation_selected(self, event: ConversationSelected) -> None:
@@ -728,11 +731,13 @@ class CliqTerminalApp(App[None]):
     def render_selected_conversation(self) -> None:
         if not self.selected_conversation_id:
             return
+        self.db.clear_unread_count(self.selected_conversation_id)
         messages = self.db.list_messages(self.selected_conversation_id, limit=100)
         self.query_one("#messages", MessageList).set_items(
             messages,
             selected_message_id=self.selected_message_id,
         )
+        self.query_one("#conversations", ConversationList).set_items(self.db.list_conversations())
         if messages and self.selected_message_id is None:
             self.selected_message_id = messages[-1].message_id
         conversation = self.db.get_conversation(self.selected_conversation_id)

@@ -1,7 +1,4 @@
-﻿from cliq_terminal.models import ReactionSummary
-from pathlib import Path
-
-from cliq_terminal.models import Conversation, ReactionSummary
+from cliq_terminal.models import Conversation, Message, ReactionSummary
 from cliq_terminal.store.db import Database
 from cliq_terminal.sync.engine import SyncEngine, diff_reactions
 
@@ -33,7 +30,7 @@ class _PartialFailureClient:
     def list_channels(self) -> list[Conversation]:
         raise RuntimeError("channel fetch failed")
 
-    def get_messages(self, chat_id: str, limit: int = 50) -> list:
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
         return []
 
 
@@ -71,7 +68,7 @@ class _PerConversationFailureClient:
             )
         ]
 
-    def get_messages(self, chat_id: str, limit: int = 50) -> list:
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
         if chat_id == "1":
             raise RuntimeError("message fetch failed")
         return []
@@ -85,5 +82,74 @@ def test_sync_once_keeps_channels_visible_when_one_conversation_message_fetch_fa
         assert "chat:1" in ids
         assert "channel:9" in ids
         assert result.errors == ["message fetch failed"]
+    finally:
+        db.close()
+
+
+class _UnreadTrackingClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def list_chats(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+            )
+        ]
+
+    def list_channels(self) -> list[Conversation]:
+        return []
+
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
+        self.calls += 1
+        if self.calls == 1:
+            return [
+                Message(
+                    message_id="m1",
+                    conversation_id="chat:1",
+                    sender_id="u1",
+                    sender_name="Alex",
+                    sent_at="2026-01-01T00:00:00Z",
+                    text="First",
+                )
+            ]
+        return [
+            Message(
+                message_id="m1",
+                conversation_id="chat:1",
+                sender_id="u1",
+                sender_name="Alex",
+                sent_at="2026-01-01T00:00:00Z",
+                text="First",
+            ),
+            Message(
+                message_id="m2",
+                conversation_id="chat:1",
+                sender_id="u1",
+                sender_name="Alex",
+                sent_at="2026-01-01T00:01:00Z",
+                text="Second",
+            ),
+        ]
+
+
+def test_sync_once_tracks_unread_for_new_inbound_messages_after_initial_sync() -> None:
+    db = Database(":memory:")
+    try:
+        client = _UnreadTrackingClient()
+        engine = SyncEngine(db, client)
+
+        first = engine.sync_once()
+        assert first.events == []
+        assert db.get_conversation("chat:1").unread_count == 0
+
+        second = engine.sync_once()
+        assert len(second.events) == 1
+        assert second.events[0].event_type == "message"
+        assert db.get_conversation("chat:1").unread_count == 1
     finally:
         db.close()

@@ -262,6 +262,55 @@ def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeyp
     asyncio.run(exercise())
 
 
+def test_render_selected_conversation_clears_local_unread_count(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                        unread_count=2,
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Hello from cache",
+                    )
+                )
+
+                app.selected_conversation_id = "chat:1"
+                app.render_selected_conversation()
+                await pilot.pause()
+                await pilot.pause()
+
+                assert db.get_conversation("chat:1").unread_count == 0
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_reply_targets_highlighted_message_instead_of_last_rendered_message(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
@@ -329,6 +378,48 @@ def test_reply_targets_highlighted_message_instead_of_last_rendered_message(tmp_
                 app.action_reply()
 
                 assert app.reply_target == "m1"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Path, monkeypatch) -> None:
+    class _BackoffEngine:
+        def backoff_seconds(self, base_interval: int) -> int:
+            assert base_interval == 30
+            return 60
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                app.sync_engine = _BackoffEngine()
+                app.app_mode = "main"
+                app._update_layout()
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=[],
+                        errors=["channel fetch failed"],
+                    )
+                )
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                assert "errors: 1" in status
+                assert "retry in 60s" in status
         finally:
             db.close()
 
