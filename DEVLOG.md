@@ -104,6 +104,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Followed up on a message-pane navigation regression report after the attachment work: the `v` action still existed, but the app was too willing to leave focus in other widgets, which made message navigation feel broken in normal usage even though the binding remained in code.
+- Fixed the interaction flow by returning focus to the message list after the initial conversation render, after explicit conversation selection, and after sending a message, so arrow-key navigation works again without requiring the user to recover focus manually.
+- Added regression coverage for initial main-mode focus, the explicit `v` focus action, attachment-action coexistence, and conversation-selection focus handoff so future UI changes have to preserve message-list navigation.
+- Revalidated the suite after the message-focus repair with `68` passing tests.
 - Followed up on the logout command surface after re-checking the earlier footer-mode work: the app action itself was still correct, but the direct `l` binding meant logout was exposed as a keyboard shortcut rather than staying off the visible command strip.
 - Removed the direct logout binding while keeping `action_logout()` intact, and updated the UI regression coverage so main-mode bindings and footer recomposition both prove `Log Out` no longer appears in the visible command surface.
 - Revalidated the focused UI suite after the logout-shortcut cleanup with `25` passing tests before the final full-suite run.
