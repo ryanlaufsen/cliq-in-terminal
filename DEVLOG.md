@@ -12,6 +12,7 @@
 - The saved token now includes `ZohoCliq.messageactions.*` scopes, and live chat reaction reads plus shortcode-based add/remove calls have been revalidated against the tenant.
 - Channel-side live reaction verification is still pending because the tenant is currently returning repeated `429 request_limit_exceeded` responses on `/channels`.
 - Reaction entry now uses a constrained in-app shortcode picker instead of free-form text, which blocks invalid reaction formats before they hit the API.
+- Message normalization now resolves known `{@user_id}` mention placeholders into `@Display Name` text when the Zoho payload includes a matching mention entry.
 
 ## Next steps
 - [x] Install Python 3.12 on this machine and run the local test suite.
@@ -102,6 +103,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed `TODO.md` small fix 7 by resolving known `mentions` payload entries during message normalization, so `{@user_id}` placeholders now render as readable `@Name` text instead of leaking raw IDs into the UI.
+- Added normalization regression coverage for both mention replacement and the safe fallback case where unknown placeholders stay unchanged.
+- Revalidated the suite after the mention-normalization change: focused data-contract tests passed first, then the full suite passed with `36` tests.
+- Red-phase tests for `TODO.md` small fix 7 are now proving the exact normalization gap: message text is still stored verbatim from `content.text`, and the existing `mentions` array is not yet used to rewrite `{@user_id}` placeholders.
 - Started the Ralph loop for `TODO.md` small fix 7: mentioned users currently render as raw `{@123456}` placeholders even though the live payloads already include a `mentions` array that can be resolved during message normalization.
 - Hardened the channel-list sync path so repeated `/channels` throttles now create a channel-specific retry window, reuse cached channel conversations during backoff, and stop hammering the endpoint on every sync.
 - Added sync regression coverage proving cached channels stay visible during channel-list throttling and that the sync engine skips `/channels` while the channel backoff window is still active.
