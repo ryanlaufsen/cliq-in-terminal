@@ -460,7 +460,6 @@ class CliqTerminalApp(App[None]):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("r", "refresh", "Refresh"),
-        Binding("l", "logout", "Log Out"),
         Binding("c", "focus_conversations", "Conversations"),
         Binding("v", "focus_messages", "Messages"),
         Binding("m", "focus_composer", "Compose"),

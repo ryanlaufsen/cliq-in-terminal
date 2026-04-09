@@ -841,7 +841,7 @@ def test_history_loading_indicator_overrides_message_panel_during_paging(tmp_pat
     asyncio.run(exercise())
 
 
-def test_main_mode_footer_hides_auth_actions_and_keeps_logout(tmp_path: Path, monkeypatch) -> None:
+def test_main_mode_footer_hides_auth_actions_and_logout_shortcut(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
         try:
@@ -859,7 +859,7 @@ def test_main_mode_footer_hides_auth_actions_and_keeps_logout(tmp_path: Path, mo
             async with app.run_test() as pilot:
                 await pilot.pause()
                 actions = {active.binding.action for active in app.active_bindings.values()}
-                assert "logout" in actions
+                assert "logout" not in actions
                 assert "start_auth" not in actions
                 assert "copy_auth_url" not in actions
         finally:
@@ -905,7 +905,7 @@ def test_footer_recomposes_after_auth_finishes_while_app_was_unfocused(tmp_path:
                 await pilot.pause()
                 descriptions = [child.description for child in footer.children]
                 assert "Authenticate" not in descriptions
-                assert "Log Out" in descriptions
+                assert "Log Out" not in descriptions
         finally:
             db.close()
 
