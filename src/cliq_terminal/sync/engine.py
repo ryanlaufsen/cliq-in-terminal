@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import json
 
 from cliq_terminal.api.client import ZohoCliqClient, ZohoCliqPartialChannelsError
 from cliq_terminal.models import Conversation, ReactionSummary, SyncEvent
@@ -77,6 +78,8 @@ class SyncEngine:
         for conversation in conversations:
             try:
                 self.db.upsert_conversation(conversation)
+                if self._conversation_is_muted(conversation):
+                    continue
                 events.extend(self._sync_conversation(conversation, emit_notifications=had_previous_sync))
             except Exception as exc:  # noqa: BLE001 - keep UI resilient
                 conversation_errors = True
@@ -169,6 +172,36 @@ class SyncEngine:
         if self.channel_failure_count <= 1:
             return 120
         return min(120 * (2 ** (self.channel_failure_count - 1)), 900)
+
+    @staticmethod
+    def _conversation_is_muted(conversation: Conversation) -> bool:
+        try:
+            payload = json.loads(conversation.raw_json or "{}")
+        except json.JSONDecodeError:
+            return False
+        if payload.get("is_muted") is True:
+            return True
+        muted_interval = payload.get("muted_interval")
+        if muted_interval in (None, "", -1, "-1"):
+            return False
+        if isinstance(muted_interval, bool):
+            return muted_interval
+        if isinstance(muted_interval, (int, float)):
+            return muted_interval > 0
+        if isinstance(muted_interval, str):
+            normalized = muted_interval.strip()
+            if not normalized or normalized == "-1":
+                return False
+            if normalized.endswith("Z"):
+                normalized = normalized[:-1] + "+00:00"
+            try:
+                return datetime.fromisoformat(normalized) > datetime.now(timezone.utc)
+            except ValueError:
+                year_text = normalized.split("-", 1)[0]
+                if year_text.isdigit():
+                    return int(year_text) > datetime.now(timezone.utc).year
+                return False
+        return False
 
     @staticmethod
     def _is_channel_throttle_error(exc: Exception) -> bool:

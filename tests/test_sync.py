@@ -325,3 +325,74 @@ def test_sync_once_keeps_partial_channels_visible_when_later_channel_page_is_thr
         assert db.get_sync_value("channels_backoff_until") != ""
     finally:
         db.close()
+
+
+class _MutedConversationClient:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def list_chats(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+            )
+        ]
+
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="channel:9",
+                source_id="9",
+                kind="channel",
+                title="Engineering",
+                chat_id="chat-9",
+                channel_unique_name="engineering",
+                raw_json='{"muted_interval":"292278994-08-16T23:12:55-08:00"}',
+            )
+        ]
+
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
+        self.calls.append(chat_id)
+        return []
+
+
+def test_sync_once_skips_message_fetch_for_currently_muted_conversations() -> None:
+    db = Database(":memory:")
+    try:
+        client = _MutedConversationClient()
+        result = SyncEngine(db, client).sync_once()
+
+        assert client.calls == ["1"]
+        assert {conversation.conversation_id for conversation in result.conversations} == {"channel:9", "chat:1"}
+    finally:
+        db.close()
+
+
+def test_sync_once_fetches_messages_when_muted_interval_is_inactive() -> None:
+    db = Database(":memory:")
+    try:
+        client = _MutedConversationClient()
+
+        def unmuted_channels(oldest_non_channel_at: str | None = None) -> list[Conversation]:
+            return [
+                Conversation(
+                    conversation_id="channel:9",
+                    source_id="9",
+                    kind="channel",
+                    title="Engineering",
+                    chat_id="chat-9",
+                    channel_unique_name="engineering",
+                    raw_json='{"muted_interval":"2022-12-01T16:52:46-08:00"}',
+                )
+            ]
+
+        client.list_channels = unmuted_channels
+        SyncEngine(db, client).sync_once()
+
+        assert client.calls == ["1", "chat-9"]
+    finally:
+        db.close()

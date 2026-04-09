@@ -10,6 +10,7 @@ A local CLI/TUI client for Zoho Cliq built around Zoho's official OAuth 2.0 and 
 - View reaction summaries per message
 - Add and remove your own reactions
 - Poll for new messages and reaction changes with SQLite-backed dedupe
+- Skip message-history polling for conversations whose list payload marks them as currently muted
 - Resume from local cache on startup
 - Integrated first-run OAuth flow inside the app when no refresh token is configured
 - Send desktop notifications when the app is not focused
@@ -168,3 +169,4 @@ For the full test inventory, grouped run order, and parallel PowerShell job exam
 - Existing refresh tokens authorized before the `ZohoCliq.Attachments.READ` scope was added will need fresh user consent before in-app attachment opening can work.
 - Windows notifications are best effort and may vary by host terminal and desktop policy.
 - Rich attachment rendering is still intentionally minimal: file/image messages render as attachment labels plus any comment text, and opening the file downloads it via the official API before handing it to the browser.
+- Muted-conversation sync suppression depends on Zoho including mute metadata in the list payload. Live channel payloads on this tenant include `muted_interval`; sampled `/chats` payloads currently do not.
