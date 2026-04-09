@@ -79,6 +79,7 @@ Focus and notification requirement:
 - Implement best-effort terminal focus detection per platform/terminal
 - If reliable focus detection is unavailable in a given environment, provide a documented fallback mode and explicit config flag
 - Never silently drop notifications because focus detection is uncertain; fail safe and document the behavior
+- UI should be designed to be self-explanatory or on-screen hints if needed; there should be no hidden keyboard shortcuts or buried behaviours
 
 ## Constraints
 - Do not use browser automation, Playwright, Selenium, cookie harvesting, DOM scraping, private endpoints, or reverse-engineered protocols. Use official OAuth and REST APIs instead.
