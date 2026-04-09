@@ -105,6 +105,7 @@
 
 ## Latest work log
 - Started a small UI follow-up on the muted-conversation picker: the direct `u` unhide shortcut exists, but the modal itself does not currently tell the operator that `u` or Enter will unhide the selected conversation.
+- Updated the muted-conversation modal to show an explicit in-UI hint that `u` or Enter will unhide the selected conversation, and added a UI regression so that shortcut guidance stays visible.
 - Followed up on a modal key-routing bug after the new muted-conversation picker landed: app-level main-mode shortcuts were still firing while the muted-list modal was on top, which let lowercase `m` try to focus the hidden composer and crash with `NoMatches`.
 - Fixed the bug by disabling main-mode actions whenever a modal screen is active, and added a direct `u` shortcut inside the muted-conversation modal so the selected hidden conversation can be unmuted without leaving the picker.
 - Added UI regression coverage for the exact muted-list `m` crash scenario and for the modal `u` unhide shortcut, then revalidated the focused UI suite with `40` passing tests.
