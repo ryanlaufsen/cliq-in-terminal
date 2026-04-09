@@ -102,6 +102,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for `TODO.md` small fix 6: channels still are not appearing for this tenant, and live investigation confirms the current blocker is repeated `429 request_limit_exceeded` responses from `/channels`, so the next safe fix is to add channel-list backoff/caching behavior instead of hammering the endpoint every sync.
 - Completed `TODO.md` small fix 4 by replacing free-form reaction entry with a curated shortcode picker and validation guard, so invalid reaction formats are rejected in the UI before the Zoho API call.
 - Added UI regression coverage for the curated reaction picker options and for rejecting invalid reaction values before any API request is attempted.
 - Revalidated the suite after the reaction-picker change: focused UI/layout checks passed first, then the full suite passed with `32` tests.
