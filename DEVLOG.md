@@ -104,6 +104,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started a small layout follow-up for the muted-conversation modal: after adding the in-dialog shortcut hint, the fixed `height: 10` dialog no longer leaves enough room for the action row in shorter terminals, so the unhide and cancel buttons are getting clipped below the visible box.
 - Followed up on a second muted-list modal bug report after the first keybinding fix: modal-open state still allowed background main-screen callbacks like `MessageSelected` and attachment-action refreshes to reach widgets that don't exist on the modal screen, so the real fix was to harden the shared main-screen interaction guard rather than only blocking a few shortcuts.
 - Expanded the modal safety fix by routing focus actions, conversation/message selection handlers, and attachment-action refreshes through a shared `main_interaction_available` guard, then added UI regressions for `c`/`v`/`m` while the muted modal is open and for stray `MessageSelected` events during the modal.
 - Revalidated the broader modal-safety fix with the focused UI suite and then the full regression suite, ending at `86` passing tests.
