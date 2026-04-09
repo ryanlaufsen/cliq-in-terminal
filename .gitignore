@@ -5,6 +5,7 @@
 .pytest-tmp/
 .test-tmp/
 .tmp/
+.tmp-debug/
 .screens/
 build/
 build-fixed/

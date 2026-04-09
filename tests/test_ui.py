@@ -2298,8 +2298,8 @@ def test_outbound_message_reconciliation_updates_existing_optimistic_row(tmp_pat
                     Message(
                         message_id="m-out",
                         conversation_id="chat:1",
-                        sender_id="user-alpha",
-                        sender_name="User Alpha",
+                        sender_id="user-self",
+                        sender_name="Current User",
                         sent_at="2026-01-01T00:00:01Z",
                         text="Sent",
                         is_outbound=True,

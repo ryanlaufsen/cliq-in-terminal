@@ -85,11 +85,11 @@ def test_normalize_message_leaves_unknown_mention_placeholders_unchanged() -> No
             "id": "msg-1",
             "time": "2026-01-01T00:00:00Z",
             "sender": {"id": "u1", "name": "Alex"},
-            "content": {"text": "Hello {@user-alpha} and {@999999}"},
+            "content": {"text": "Hello {@user-alpha} and {@user-missing}"},
             "mentions": [{"user_id": "user-alpha", "name": "User Alpha"}],
         },
     )
-    assert message.text == "Hello @User Alpha and {@999999}"
+    assert message.text == "Hello @User Alpha and {@user-missing}"
 
 
 def test_normalize_message_replaces_mentions_from_mapping_payloads() -> None:
