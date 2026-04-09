@@ -165,6 +165,7 @@ class MutedConversationScreen(ModalScreen[str | None]):
         first_value = options[0][1] if options else Select.BLANK
         yield Container(
             Label("Locally muted conversations", id="muted_conversation_title"),
+            Static("Press u or Enter to unhide the selected conversation.", id="muted_conversation_hint"),
             Select(options, allow_blank=False, value=first_value, id="muted_conversation_select"),
             Horizontal(
                 Button("Unhide", id="muted_conversation_apply", variant="primary"),
@@ -417,6 +418,11 @@ class CliqTerminalApp(App[None]):
 
     #muted_conversation_title {
         margin: 0 0 1 0;
+    }
+
+    #muted_conversation_hint {
+        margin: 0 0 1 0;
+        color: #b7c0c9;
     }
 
     #muted_conversation_select {
