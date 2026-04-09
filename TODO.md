@@ -7,7 +7,13 @@ The following things need to be fixed when you (the agent) find the time to slot
 1. Done: channels remain visible even when one conversation history fetch fails during sync.
 2. Done: add a way to set client ID and secret within the app (not by requiring manual `.env` edits).
 3. Done: add a way to log out of the current account. The screen to log in via client ID and secret is shown if not logged in.
-4. I still do not see channels (e.g. #intellishipper-backend), only groups and DMs
+4. Make a combobox for valid reaction shortcodes and reject invalid input
+6. I still do not see channels (e.g. #intellishipper-backend), only groups and DMs.
+7. Users mentioned with "@" render in the message as "{@123456}" instead of "@FirstName"
+8. Move "Log Out" into the command panel
+9. "Authenticate" and "Copy Auth URL" don't need to show after successful login
+10. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
+1.  Shift + arrow keys should select multiple messages. Add the option to forward messages when selected.
 
 ## Breaking changes
 
