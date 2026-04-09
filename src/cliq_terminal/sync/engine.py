@@ -1,7 +1,7 @@
 ﻿from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cliq_terminal.api.client import ZohoCliqClient
 from cliq_terminal.models import Conversation, ReactionSummary, SyncEvent
@@ -22,22 +22,42 @@ class SyncEngine:
         self.db = db
         self.client = client
         self.failure_count = 0
+        self.channel_failure_count = 0
 
     def sync_once(self) -> SyncResult:
         events: list[SyncEvent] = []
         errors: list[str] = []
         conversations: list[Conversation] = []
+        cached_channels = self._cached_channel_conversations()
         had_previous_sync = bool(self.db.get_sync_value("last_sync_at"))
         try:
             conversations.extend(self.client.list_chats())
         except Exception as exc:  # noqa: BLE001 - keep UI resilient
             self.failure_count += 1
             errors.append(str(exc))
-        try:
-            conversations.extend(self.client.list_channels())
-        except Exception as exc:  # noqa: BLE001 - keep UI resilient
-            self.failure_count += 1
-            errors.append(str(exc))
+        if self._channel_backoff_active():
+            conversations.extend(cached_channels)
+            errors.append(
+                f"Channel refresh backoff active; using cached channels and retry in {self._channel_backoff_remaining_seconds()}s"
+            )
+        else:
+            try:
+                conversations.extend(self.client.list_channels())
+                self.channel_failure_count = 0
+                self.db.set_sync_value("channels_backoff_until", "")
+            except Exception as exc:  # noqa: BLE001 - keep UI resilient
+                self.failure_count += 1
+                if self._is_channel_throttle_error(exc):
+                    self.channel_failure_count += 1
+                    backoff_seconds = self._channel_backoff_seconds()
+                    backoff_until = datetime.now(timezone.utc) + timedelta(seconds=backoff_seconds)
+                    self.db.set_sync_value("channels_backoff_until", backoff_until.isoformat())
+                    conversations.extend(cached_channels)
+                    errors.append(
+                        f"Channels API throttled; using cached channels and retry in {backoff_seconds}s"
+                    )
+                else:
+                    errors.append(str(exc))
         conversation_errors = False
         for conversation in conversations:
             try:
@@ -100,6 +120,38 @@ class SyncEngine:
         if self.failure_count <= 1:
             return base_interval
         return min(base_interval * (2 ** (self.failure_count - 1)), 300)
+
+    def _cached_channel_conversations(self) -> list[Conversation]:
+        return [conversation for conversation in self.db.list_conversations() if conversation.kind == "channel"]
+
+    def _channel_backoff_active(self) -> bool:
+        value = self.db.get_sync_value("channels_backoff_until")
+        if not value:
+            return False
+        try:
+            return datetime.fromisoformat(value) > datetime.now(timezone.utc)
+        except ValueError:
+            return False
+
+    def _channel_backoff_remaining_seconds(self) -> int:
+        value = self.db.get_sync_value("channels_backoff_until")
+        if not value:
+            return 0
+        try:
+            remaining = datetime.fromisoformat(value) - datetime.now(timezone.utc)
+        except ValueError:
+            return 0
+        return max(int(remaining.total_seconds()), 0)
+
+    def _channel_backoff_seconds(self) -> int:
+        if self.channel_failure_count <= 1:
+            return 120
+        return min(120 * (2 ** (self.channel_failure_count - 1)), 900)
+
+    @staticmethod
+    def _is_channel_throttle_error(exc: Exception) -> bool:
+        text = str(exc)
+        return "GET /channels" in text and "request_limit_exceeded" in text
 
 
 
