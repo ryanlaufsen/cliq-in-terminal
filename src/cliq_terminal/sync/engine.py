@@ -29,6 +29,7 @@ class SyncEngine:
         errors: list[str] = []
         conversations: list[Conversation] = []
         cached_channels = self._cached_channel_conversations()
+        had_previous_sync = bool(self.db.get_sync_value("last_sync_at"))
         chats: list[Conversation] = []
         try:
             chats = self.client.list_chats()
@@ -72,13 +73,16 @@ class SyncEngine:
                     )
                 else:
                     errors.append(str(exc))
+        conversation_errors = False
         for conversation in conversations:
             try:
                 self.db.upsert_conversation(conversation)
+                events.extend(self._sync_conversation(conversation, emit_notifications=had_previous_sync))
             except Exception as exc:  # noqa: BLE001 - keep UI resilient
+                conversation_errors = True
                 self.failure_count += 1
                 errors.append(str(exc))
-        if conversations:
+        if conversations and not conversation_errors:
             self.failure_count = 0
             self.db.set_sync_value("last_sync_at", datetime.now(timezone.utc).isoformat())
         return SyncResult(
@@ -88,6 +92,44 @@ class SyncEngine:
             failure_count=self.failure_count,
             backoff_seconds=self.backoff_seconds(30),
         )
+
+    def _sync_conversation(self, conversation: Conversation, *, emit_notifications: bool) -> list[SyncEvent]:
+        prior_messages = {
+            message.message_id: message
+            for message in self.db.list_messages(conversation.conversation_id, limit=100)
+        }
+        remote_messages = self.client.get_messages(conversation.chat_id, limit=50)
+        events: list[SyncEvent] = []
+        for message in remote_messages:
+            message.conversation_id = conversation.conversation_id
+            if conversation.channel_unique_name:
+                message.raw_payload.setdefault("channel_unique_name", conversation.channel_unique_name)
+            previous = prior_messages.get(message.message_id)
+            inserted = self.db.upsert_message(message)
+            if inserted and emit_notifications and not message.is_outbound:
+                self.db.increment_unread_count(conversation.conversation_id)
+                events.append(
+                    SyncEvent(
+                        event_type="message",
+                        conversation_id=conversation.conversation_id,
+                        message_id=message.message_id,
+                        summary=f"{message.sender_name}: {message.text[:80]}",
+                        actor=message.sender_name,
+                    )
+                )
+            elif previous:
+                changes = diff_reactions(previous.reactions, message.reactions)
+                if changes:
+                    events.append(
+                        SyncEvent(
+                            event_type="reaction",
+                            conversation_id=conversation.conversation_id,
+                            message_id=message.message_id,
+                            summary=changes,
+                            actor=message.sender_name,
+                        )
+                    )
+        return events
 
     def backoff_seconds(self, base_interval: int) -> int:
         if self.failure_count <= 1:

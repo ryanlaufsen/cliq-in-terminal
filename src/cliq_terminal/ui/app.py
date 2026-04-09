@@ -490,7 +490,6 @@ class CliqTerminalApp(App[None]):
         self.reply_target: str | None = None
         self.history_loading_for: set[str] = set()
         self.history_exhausted_for: set[str] = set()
-        self.history_loaded_for: set[str] = set()
         self.pending_selected_message_id: str | None = None
         self.attachment_open_path_by_message_id: dict[str, Path] = {}
 
@@ -751,7 +750,6 @@ class CliqTerminalApp(App[None]):
         self.reply_target = None
         self.history_loading_for.clear()
         self.history_exhausted_for.clear()
-        self.history_loaded_for.clear()
         self.pending_selected_message_id = None
         self.attachment_open_path_by_message_id.clear()
         self.selected_conversation_id = None
@@ -842,7 +840,6 @@ class CliqTerminalApp(App[None]):
         if not self.selected_conversation_id and result.conversations:
             self.selected_conversation_id = result.conversations[0].conversation_id
             self.render_selected_conversation()
-            self.load_latest_history(self.selected_conversation_id)
         else:
             self._refresh_attachment_actions()
         for event in result.events:
@@ -863,7 +860,6 @@ class CliqTerminalApp(App[None]):
         self.selected_conversation_id = event.conversation_id
         self.selected_message_id = None
         self.render_selected_conversation()
-        self.load_latest_history(event.conversation_id)
 
     @on(MessageSelected)
     def handle_message_selected(self, event: MessageSelected) -> None:
@@ -946,45 +942,6 @@ class CliqTerminalApp(App[None]):
         conversation = self.db.get_conversation(self.selected_conversation_id)
         if conversation:
             self._set_status(f"Viewing {conversation.title}")
-
-    @work(exclusive=False, thread=True)
-    def load_latest_history(self, conversation_id: str | None) -> None:
-        if conversation_id:
-            self._load_latest_history_now(conversation_id)
-
-    def _load_latest_history_now(self, conversation_id: str) -> None:
-        self._schedule_history_loading(True)
-        if (
-            not self.client
-            or conversation_id in self.history_loading_for
-            or conversation_id in self.history_loaded_for
-        ):
-            self._schedule_history_loading(False)
-            return
-        conversation = self.db.get_conversation(conversation_id)
-        if not conversation:
-            self._schedule_history_loading(False)
-            return
-
-        self.history_loading_for.add(conversation_id)
-        try:
-            remote_messages = self.client.get_messages(conversation.chat_id, limit=50)
-            for message in remote_messages:
-                message.conversation_id = conversation_id
-                if conversation.channel_unique_name:
-                    message.raw_payload.setdefault("channel_unique_name", conversation.channel_unique_name)
-                self.db.upsert_message(message)
-            self.history_loaded_for.add(conversation_id)
-            self.history_exhausted_for.discard(conversation_id)
-            if self.selected_conversation_id == conversation_id:
-                self._on_ui_thread(self.render_selected_conversation)
-            summary = "No recent messages found" if not remote_messages else f"Loaded {len(remote_messages)} recent messages"
-            self._schedule_status_update(summary)
-        except Exception as exc:  # noqa: BLE001 - keep conversation loading resilient
-            self._schedule_status_update(f"Failed to load conversation messages: {exc}")
-        finally:
-            self.history_loading_for.discard(conversation_id)
-            self._schedule_history_loading(False)
 
     @on(Button.Pressed, "#open_attachment")
     def handle_open_attachment_button(self, _: Button.Pressed) -> None:

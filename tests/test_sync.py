@@ -75,14 +75,14 @@ class _PerConversationFailureClient:
         return []
 
 
-def test_sync_once_keeps_channels_visible_without_fetching_message_history() -> None:
+def test_sync_once_keeps_channels_visible_when_one_conversation_message_fetch_fails() -> None:
     db = Database(":memory:")
     try:
         result = SyncEngine(db, _PerConversationFailureClient()).sync_once()
         ids = [conversation.conversation_id for conversation in result.conversations]
         assert "chat:1" in ids
         assert "channel:9" in ids
-        assert result.errors == []
+        assert result.errors == ["message fetch failed"]
     finally:
         db.close()
 
@@ -138,7 +138,7 @@ class _UnreadTrackingClient:
         ]
 
 
-def test_sync_once_does_not_fetch_message_history_for_unread_tracking() -> None:
+def test_sync_once_tracks_unread_for_new_inbound_messages_after_initial_sync() -> None:
     db = Database(":memory:")
     try:
         client = _UnreadTrackingClient()
@@ -149,9 +149,9 @@ def test_sync_once_does_not_fetch_message_history_for_unread_tracking() -> None:
         assert db.get_conversation("chat:1").unread_count == 0
 
         second = engine.sync_once()
-        assert second.events == []
-        assert db.get_conversation("chat:1").unread_count == 0
-        assert client.calls == 0
+        assert len(second.events) == 1
+        assert second.events[0].event_type == "message"
+        assert db.get_conversation("chat:1").unread_count == 1
     finally:
         db.close()
 
