@@ -105,6 +105,9 @@
 
 ## Latest work log
 - Started a Ralph-loop pass on the new message-rendering small fixes: the message list still shows raw upstream timestamps instead of local display time, and attachment rows that carry both a file/image plus body text still lose the attachment label if they were normalized before the richer attachment rendering landed.
+- Completed `TODO.md` small fixes 14 and 15 by moving message-row timestamps to local formatted time, replacing the selected-message status suffix with the formatted timestamp instead of a raw message id, and combining attachment labels with inline text for mixed file/image messages.
+- Hardened cached attachment rendering again so attachment-backed rows now prefer payload-derived display text on read, which lets older cached messages regain their `[filename.ext]` label even when the stored `text` column still contains only the caption from a pre-fix normalization pass.
+- Added regression coverage for local timestamp formatting, mixed attachment-plus-text normalization, stale cached attachment rows with text-only stored bodies, and the selected-message status text, then revalidated the focused normalization/store/UI suite with `50` passing tests.
 - Started a Ralph-loop follow-up for a logout-command regression report: removing the direct logout binding also removed the `Log Out` entry from Textual's command surface, so the next fix is to restore the main-mode command visibility without disturbing the repaired message-focus/navigation flow.
 - Restored `Log Out` as an explicit main-mode binding so Textual surfaces it in the footer/command panel again, while still keeping the auth-only actions hidden after login.
 - Tightened the UI regression checks so main mode must expose `logout`, auth mode must still hide it, and footer recomposition after auth-mode transitions must show `Log Out` once the app is back in main mode.

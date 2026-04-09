@@ -16,6 +16,8 @@ The following things need to be fixed when you (the agent) find the time to slot
 11. Done: add a loading indicator in the relevant panel(s) when refreshing or fetching data
 12. Done: images and files now render as [{filename}.{extension}] and can be opened in the browser from the message pane
 13. Done: `retry in {number}s` countdown text now decrements live in the status bar and channel-throttle notice instead of staying frozen until the next refresh
+14. Done: show message timestamps in local time and hide raw message ids from the message pane/status
+15. Done: when a message has both image and text, render `[{filename}.{extension}]` along with the text
 
 ### Backlog
 1. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
