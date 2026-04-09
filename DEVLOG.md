@@ -23,7 +23,7 @@
 - [ ] Re-consent with `ZohoCliq.messageactions.*` scopes and verify live reaction payload shapes against a real tenant.
 - [ ] Harden sync behavior with clearer unread tracking, mark-read refresh, and failure/backoff status in the UI.
 - [ ] Improve focus detection per platform and document terminal-specific caveats after live testing.
-- [ ] Add more tests around sync notifications, channel routing, and outbound message reconciliation.
+- [x] Add more tests around sync notifications, channel routing, and outbound message reconciliation.
 
 ## Known likely follow-ups
 - Confirm whether additional Zoho scopes are required for posting messages or managing reactions.
@@ -104,6 +104,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Hardened the focus-detection path by treating `TEXTUAL_APP_FOCUS=0` as explicitly unfocused, adding a `ZOHO_CLIQ_FORCE_FOCUS_STATE` override for unreliable terminal hosts, and documenting the fallback caveats in `README.md`.
+- Added regression coverage for explicit unfocused focus-state handling and the new focus-state override behavior.
+- Revalidated the suite after the focus-detector pass: focused store/UI checks passed first, then the full suite passed with `45` tests.
+- Red-phase tests for the focus item are proving two real gaps: `TEXTUAL_APP_FOCUS=0` is still ignored instead of being treated as explicitly unfocused, and there is no operator override yet for terminals where blur/focus events are unreliable.
 - Started the Ralph loop for the focus/notification hardening item: the current detector already writes `TEXTUAL_APP_FOCUS=0` on blur, but it only recognizes the focused case and otherwise falls back to `unknown`, so unfocused notifications are less reliable than intended.
 - Completed the automated-coverage expansion item by adding tests around notification dedupe/focus policy, channel outbound routing, and optimistic outbound reconciliation.
 - Revalidated the suite after the coverage expansion: focused store/UI checks passed first, then the full suite passed with `43` tests.
