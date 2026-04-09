@@ -104,6 +104,8 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed the automated-coverage expansion item by adding tests around notification dedupe/focus policy, channel outbound routing, and optimistic outbound reconciliation.
+- Revalidated the suite after the coverage expansion: focused store/UI checks passed first, then the full suite passed with `43` tests.
 - Started the Ralph loop for the remaining automated-coverage item: add more tests around sync notifications, channel routing, and outbound message reconciliation before moving on to the larger text-selection/forwarding features.
 - Completed `TODO.md` small fixes 8 and 9 by making the footer command surface mode-aware: `Log Out` is now the main-mode auth command, while `Authenticate` and `Copy Auth URL` are hidden after successful login.
 - Extended mention normalization to support the mapping-shaped `mentions` payload stored in real cached Zoho messages, which let the local database refresh rewrite older `{@user_id}` rows into readable `@Name` text as well.
