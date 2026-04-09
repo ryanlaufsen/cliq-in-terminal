@@ -118,6 +118,18 @@ Supported values:
 - `notify_on_unknown`: fail safe and notify if focus cannot be proven
 - `suppress_on_unknown`: suppress notification if focus cannot be determined
 
+If your terminal host does not report focus transitions reliably, you can override the detector with:
+
+- `ZOHO_CLIQ_FORCE_FOCUS_STATE=focused`
+- `ZOHO_CLIQ_FORCE_FOCUS_STATE=unfocused`
+- `ZOHO_CLIQ_FORCE_FOCUS_STATE=unknown`
+
+Terminal caveats:
+
+- Textual app focus/blur events are the primary signal and work best when the host terminal forwards focus changes consistently.
+- Some Windows terminal hosts or multiplexed sessions may behave more like `unknown` most of the time.
+- When reliability is uncertain, prefer `notify_on_unknown` for fail-safe alerts or set `ZOHO_CLIQ_FORCE_FOCUS_STATE` explicitly for your environment.
+
 Platform delivery is best effort:
 
 - Windows: PowerShell `System.Windows.Forms.NotifyIcon`

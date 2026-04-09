@@ -1,5 +1,5 @@
 from cliq_terminal.models import Conversation, Message, ReactionSummary, SyncEvent
-from cliq_terminal.notify.manager import NotificationManager
+from cliq_terminal.notify.manager import FocusDetector, NotificationManager
 from cliq_terminal.store.db import Database
 
 
@@ -103,3 +103,15 @@ def test_notification_manager_respects_suppress_on_unknown_focus_policy(monkeypa
         assert sent == []
     finally:
         db.close()
+
+
+def test_focus_detector_treats_textual_blur_flag_as_unfocused(monkeypatch) -> None:
+    monkeypatch.setenv("TEXTUAL_APP_FOCUS", "0")
+    monkeypatch.delenv("ZOHO_CLIQ_FORCE_FOCUS_STATE", raising=False)
+    assert FocusDetector().current_state() == "unfocused"
+
+
+def test_focus_detector_allows_explicit_override(monkeypatch) -> None:
+    monkeypatch.setenv("TEXTUAL_APP_FOCUS", "1")
+    monkeypatch.setenv("ZOHO_CLIQ_FORCE_FOCUS_STATE", "unfocused")
+    assert FocusDetector().current_state() == "unfocused"

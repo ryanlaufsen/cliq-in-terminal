@@ -13,8 +13,13 @@ FocusState = Literal["focused", "unfocused", "unknown"]
 
 class FocusDetector:
     def current_state(self) -> FocusState:
+        forced = os.getenv("ZOHO_CLIQ_FORCE_FOCUS_STATE", "").strip().lower()
+        if forced in {"focused", "unfocused", "unknown"}:
+            return forced  # type: ignore[return-value]
         if os.getenv("TEXTUAL_APP_FOCUS") == "1":
             return "focused"
+        if os.getenv("TEXTUAL_APP_FOCUS") == "0":
+            return "unfocused"
         return "unknown"
 
 
