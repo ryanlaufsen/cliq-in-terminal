@@ -104,6 +104,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for the focus/notification hardening item: the current detector already writes `TEXTUAL_APP_FOCUS=0` on blur, but it only recognizes the focused case and otherwise falls back to `unknown`, so unfocused notifications are less reliable than intended.
 - Completed the automated-coverage expansion item by adding tests around notification dedupe/focus policy, channel outbound routing, and optimistic outbound reconciliation.
 - Revalidated the suite after the coverage expansion: focused store/UI checks passed first, then the full suite passed with `43` tests.
 - Started the Ralph loop for the remaining automated-coverage item: add more tests around sync notifications, channel routing, and outbound message reconciliation before moving on to the larger text-selection/forwarding features.
