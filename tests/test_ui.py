@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +12,9 @@ from cliq_terminal.config import AppConfig
 from cliq_terminal.models import Conversation, Message
 from cliq_terminal.store.db import Database
 from cliq_terminal.sync.engine import SyncResult
+import cliq_terminal.ui.retry_countdown as retry_countdown
 from cliq_terminal.ui.app import CliqTerminalApp
+from cliq_terminal.ui.app import ConversationSelected
 from cliq_terminal.ui.app import ConversationList, MessageList
 from cliq_terminal.ui.app import REACTION_SHORTCODES, ReactionPickerScreen
 
@@ -258,6 +261,7 @@ def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeyp
                 message_label = message_items[-1].query_one("Label")
                 assert app.app_mode == "main"
                 assert app.selected_conversation_id == "chat:1"
+                assert app.focused is messages
                 assert "Hello from cache" in str(message_label.renderable)
                 assert "Viewing Alex" in status
         finally:
@@ -677,6 +681,9 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
             assert base_interval == 30
             return 60
 
+    current_time = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+    monkeypatch.setattr(retry_countdown, "utc_now", lambda: current_time[0])
+
     async def exercise() -> None:
         db = Database(":memory:")
         try:
@@ -710,6 +717,13 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
                 assert "retry in 60s" in status
                 assert "Channels unavailable" in notice
                 assert "channel fetch failed" in notice
+
+                current_time[0] += timedelta(seconds=1)
+                app._refresh_retry_countdowns()
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                assert "retry in 59s" in status
         finally:
             db.close()
 
@@ -721,6 +735,9 @@ def test_apply_sync_result_surfaces_channel_throttle_notice(tmp_path: Path, monk
         def backoff_seconds(self, base_interval: int) -> int:
             assert base_interval == 30
             return 120
+
+    current_time = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+    monkeypatch.setattr(retry_countdown, "utc_now", lambda: current_time[0])
 
     async def exercise() -> None:
         db = Database(":memory:")
@@ -756,6 +773,15 @@ def test_apply_sync_result_surfaces_channel_throttle_notice(tmp_path: Path, monk
                 assert "Channels unavailable" in notice
                 assert "throttled" in notice
                 assert not app.query_one("#sync_notice").has_class("hidden")
+
+                current_time[0] += timedelta(seconds=1)
+                app._refresh_retry_countdowns()
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                notice = str(app.query_one("#sync_notice").renderable)
+                assert "retry in 119s" in status
+                assert "retry in 119s" in notice
         finally:
             db.close()
 
@@ -906,6 +932,360 @@ def test_footer_recomposes_after_auth_finishes_while_app_was_unfocused(tmp_path:
                 descriptions = [child.description for child in footer.children]
                 assert "Authenticate" not in descriptions
                 assert "Log Out" not in descriptions
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_focus_messages_shortcut_moves_focus_to_message_list(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="First",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.press("v")
+                await pilot.pause()
+
+                assert app.focused is app.query_one("#messages", MessageList)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_message_list_supports_up_down_navigation_when_focused(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="First",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m2",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:01:00Z",
+                        text="Second",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.press("v")
+                await pilot.pause()
+
+                assert app.selected_message_id == "m2"
+
+                await pilot.press("up")
+                await pilot.pause()
+                assert app.selected_message_id == "m1"
+
+                await pilot.press("down")
+                await pilot.pause()
+                assert app.selected_message_id == "m2"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_attachment_actions_do_not_break_message_focus_or_navigation(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="[image.png]\nFirst",
+                        raw_payload={
+                            "id": "m1",
+                            "time": 1735689600000,
+                            "type": "file",
+                            "content": {"file": {"name": "image.png", "id": "file-1", "type": "image/png"}},
+                        },
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m2",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:01:00Z",
+                        text="Second",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.press("v")
+                await pilot.pause()
+                assert app.focused is app.query_one("#messages", MessageList)
+
+                await pilot.press("up")
+                await pilot.pause()
+                assert app.selected_message_id == "m1"
+                assert not app.query_one("#attachment_actions").has_class("hidden")
+                assert app.focused is app.query_one("#messages", MessageList)
+
+                await pilot.press("down")
+                await pilot.pause()
+                assert app.selected_message_id == "m2"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_focus_messages_shortcut_works_when_attachment_button_is_focused(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="[image.png]\nFirst",
+                        raw_payload={
+                            "id": "m1",
+                            "time": 1735689600000,
+                            "type": "file",
+                            "content": {"file": {"name": "image.png", "id": "file-1", "type": "image/png"}},
+                        },
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                app.selected_message_id = "m1"
+                app.render_selected_conversation()
+                await pilot.pause()
+                await pilot.pause()
+
+                app.query_one("#open_attachment").focus()
+                await pilot.pause()
+                assert app.focused is app.query_one("#open_attachment")
+
+                await pilot.press("v")
+                await pilot.pause()
+
+                assert app.focused is app.query_one("#messages", MessageList)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_selecting_conversation_returns_focus_to_message_list(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:2",
+                        source_id="2",
+                        kind="dm",
+                        title="Blair",
+                        chat_id="2",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="First",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m2",
+                        conversation_id="chat:2",
+                        sender_id="u2",
+                        sender_name="Blair",
+                        sent_at="2026-01-01T00:01:00Z",
+                        text="Second",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_focus_conversations()
+                await pilot.pause()
+                assert app.focused is app.query_one("#conversations", ConversationList)
+
+                app.handle_conversation_selected(ConversationSelected("chat:2"))
+                await pilot.pause()
+
+                assert app.selected_conversation_id == "chat:2"
+                assert app.focused is app.query_one("#messages", MessageList)
         finally:
             db.close()
 

@@ -28,6 +28,7 @@ from cliq_terminal.models import Conversation, Message
 from cliq_terminal.notify.manager import NotificationManager
 from cliq_terminal.store.db import Database
 from cliq_terminal.sync.engine import SyncEngine
+from cliq_terminal.ui.retry_countdown import RetryCountdown, countdown_from_text, render_countdown_text
 
 
 THEME_PREFERENCE_KEY = "ui.theme"
@@ -460,9 +461,9 @@ class CliqTerminalApp(App[None]):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("r", "refresh", "Refresh"),
-        Binding("c", "focus_conversations", "Conversations"),
-        Binding("v", "focus_messages", "Messages"),
-        Binding("m", "focus_composer", "Compose"),
+        Binding("c", "focus_conversations", "Conversations", priority=True),
+        Binding("v", "focus_messages", "Messages", priority=True),
+        Binding("m", "focus_composer", "Compose", priority=True),
         Binding("escape", "cancel", "Cancel"),
         Binding("R", "reply", "Reply"),
         Binding("+", "react", "Add Reaction"),
@@ -493,6 +494,11 @@ class CliqTerminalApp(App[None]):
         self.pending_selected_message_id: str | None = None
         self.attachment_open_path_by_message_id: dict[str, Path] = {}
         self.poll_timer: Timer | None = None
+        self.retry_countdown_timer: Timer | None = None
+        self.status_text = "Ready"
+        self.status_retry_countdown: RetryCountdown | None = None
+        self.sync_notice_text = ""
+        self.sync_notice_retry_countdown: RetryCountdown | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -549,6 +555,7 @@ class CliqTerminalApp(App[None]):
         self.title = self.config.terminal_title
         self._restore_theme_preference()
         self.poll_timer = self.set_interval(self.config.poll_interval_seconds, self._poll_refresh, pause=True)
+        self.retry_countdown_timer = self.set_interval(1, self._refresh_retry_countdowns, pause=True)
         self.call_after_refresh(self._initialize_state)
 
     def watch_app_mode(self, _: str) -> None:
@@ -583,6 +590,13 @@ class CliqTerminalApp(App[None]):
             return False
         if self.app_mode == "main" and action in auth_only_actions:
             return False
+        if action in {"focus_conversations", "focus_messages", "focus_composer"}:
+            try:
+                composer = self.query_one("#composer", Input)
+            except NoMatches:
+                return True
+            if self.focused is composer and composer.value and action != "focus_composer":
+                return False
         return True
 
     def _restore_theme_preference(self) -> None:
@@ -598,6 +612,20 @@ class CliqTerminalApp(App[None]):
     def on_app_blur(self, _: AppBlur) -> None:
         import os
         os.environ["TEXTUAL_APP_FOCUS"] = "0"
+
+    @on(Key)
+    def handle_empty_composer_navigation_shortcut(self, event: Key) -> None:
+        if self.app_mode != "main" or event.key != "v":
+            return
+        try:
+            composer = self.query_one("#composer", Input)
+        except NoMatches:
+            return
+        if self.focused is not composer or composer.value:
+            return
+        event.prevent_default()
+        event.stop()
+        self.action_focus_messages()
 
     def _initialize_state(self) -> None:
         missing = self.auth.validate_config()
@@ -855,6 +883,7 @@ class CliqTerminalApp(App[None]):
         if not self.selected_conversation_id and result.conversations:
             self.selected_conversation_id = result.conversations[0].conversation_id
             self.render_selected_conversation()
+            self.action_focus_messages()
         else:
             self._refresh_attachment_actions()
         for event in result.events:
@@ -875,6 +904,7 @@ class CliqTerminalApp(App[None]):
         self.selected_conversation_id = event.conversation_id
         self.selected_message_id = None
         self.render_selected_conversation()
+        self.action_focus_messages()
 
     @on(MessageSelected)
     def handle_message_selected(self, event: MessageSelected) -> None:
@@ -935,6 +965,7 @@ class CliqTerminalApp(App[None]):
             )
         event.input.value = ""
         self.reply_target = None
+        self.action_focus_messages()
         self.action_refresh()
 
     def render_selected_conversation(self) -> None:
@@ -963,22 +994,60 @@ class CliqTerminalApp(App[None]):
         self.action_open_attachment()
 
     def _set_status(self, text: str) -> None:
+        self.status_text = text
+        self.status_retry_countdown = countdown_from_text(text)
+        self._sync_retry_countdown_timer()
+        rendered = render_countdown_text(self.status_text, self.status_retry_countdown)
         try:
-            self.query_one("#status", Static).update(text)
+            self.query_one("#status", Static).update(rendered)
         except NoMatches:
             return
 
     def _set_sync_notice(self, text: str | None) -> None:
+        self.sync_notice_text = text or ""
+        self.sync_notice_retry_countdown = countdown_from_text(self.sync_notice_text)
+        self._sync_retry_countdown_timer()
         try:
             notice = self.query_one("#sync_notice", Static)
         except NoMatches:
             return
         if text:
-            notice.update(text)
+            notice.update(render_countdown_text(self.sync_notice_text, self.sync_notice_retry_countdown))
             notice.remove_class("hidden")
         else:
             notice.update("")
             notice.add_class("hidden")
+
+    def _refresh_retry_countdowns(self) -> None:
+        if self.app_mode != "main":
+            return
+        self._render_status()
+        self._render_sync_notice()
+        self._sync_retry_countdown_timer()
+
+    def _render_status(self) -> None:
+        try:
+            self.query_one("#status", Static).update(render_countdown_text(self.status_text, self.status_retry_countdown))
+        except NoMatches:
+            return
+
+    def _render_sync_notice(self) -> None:
+        if not self.sync_notice_text:
+            return
+        try:
+            self.query_one("#sync_notice", Static).update(
+                render_countdown_text(self.sync_notice_text, self.sync_notice_retry_countdown)
+            )
+        except NoMatches:
+            return
+
+    def _sync_retry_countdown_timer(self) -> None:
+        if not self.retry_countdown_timer:
+            return
+        if self.status_retry_countdown or self.sync_notice_retry_countdown:
+            self.retry_countdown_timer.resume()
+        else:
+            self.retry_countdown_timer.pause()
 
     def _handle_refresh_failure(self, error: str) -> None:
         self._set_sync_notice(f"Refresh failed: {error}")
