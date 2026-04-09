@@ -105,6 +105,8 @@
 
 ## Latest work log
 - Started a Ralph-loop follow-up for a live attachment-caption rendering bug: the cache already contains `[image.png]\nyes also to campuship` for Jane's message, so the remaining gap is in how the message list presents attachment-backed multiline rows in the terminal.
+- Fixed the attachment-caption visibility gap by compacting attachment-backed multiline message bodies to a single visible list-row string, so entries like Jane's cached `[image.png]\nyes also to campuship` now render as `[image.png] yes also to campuship` in the message pane while keeping the underlying cached payload intact.
+- Added a focused UI regression for the exact attachment-plus-caption list-body formatting and revalidated the UI suite plus the full regression suite, ending at `74` passing tests.
 - Started a Ralph-loop pass on the new message-rendering small fixes: the message list still shows raw upstream timestamps instead of local display time, and attachment rows that carry both a file/image plus body text still lose the attachment label if they were normalized before the richer attachment rendering landed.
 - Completed `TODO.md` small fixes 14 and 15 by moving message-row timestamps to local formatted time, replacing the selected-message status suffix with the formatted timestamp instead of a raw message id, and combining attachment labels with inline text for mixed file/image messages.
 - Hardened cached attachment rendering again so attachment-backed rows now prefer payload-derived display text on read, which lets older cached messages regain their `[filename.ext]` label even when the stored `text` column still contains only the caption from a pre-fix normalization pass.
