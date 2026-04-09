@@ -101,6 +101,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started the Ralph loop for `TODO.md` small fix 4: replace free-form reaction entry with a constrained shortcode picker so invalid reaction formats are blocked in the UI before they hit the Zoho API.
 - Hardened part of the sync/UI flow by tracking local unread counts for newly synced inbound messages after the first sync, clearing unread state when a conversation is opened, and surfacing sync failure/backoff status in the main status line.
 - Added regression coverage for local unread tracking, unread clearing on conversation view, and status text that includes retry backoff after sync errors.
 - Revalidated the suite after the unread/backoff pass: focused sync and UI checks passed first, then the full suite passed with `30` tests.
