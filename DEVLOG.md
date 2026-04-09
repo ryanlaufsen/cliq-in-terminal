@@ -105,6 +105,9 @@
 
 ## Latest work log
 - Started a Ralph-loop follow-up for a logout-command regression report: removing the direct logout binding also removed the `Log Out` entry from Textual's command surface, so the next fix is to restore the main-mode command visibility without disturbing the repaired message-focus/navigation flow.
+- Restored `Log Out` as an explicit main-mode binding so Textual surfaces it in the footer/command panel again, while still keeping the auth-only actions hidden after login.
+- Tightened the UI regression checks so main mode must expose `logout`, auth mode must still hide it, and footer recomposition after auth-mode transitions must show `Log Out` once the app is back in main mode.
+- Revalidated the logout-command fix with the focused UI suite and then the full regression suite, ending at `68` passing tests.
 - Completed `TODO.md` small fix 13 by centralizing `retry in {number}s` rendering through a lightweight countdown helper, wiring the status bar and channel-throttle notice to refresh once per second, and proving both surfaces now decrement live instead of staying frozen between polls.
 - Revalidated the retry-countdown fix with focused UI/sync checks first and then the full suite, ending at `68` passing tests.
 - Followed up on a message-pane navigation regression report after the attachment work: the `v` action still existed, but the app was too willing to leave focus in other widgets, which made message navigation feel broken in normal usage even though the binding remained in code.
