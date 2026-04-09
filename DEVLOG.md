@@ -104,6 +104,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Followed up on a modal key-routing bug after the new muted-conversation picker landed: app-level main-mode shortcuts were still firing while the muted-list modal was on top, which let lowercase `m` try to focus the hidden composer and crash with `NoMatches`.
+- Fixed the bug by disabling main-mode actions whenever a modal screen is active, and added a direct `u` shortcut inside the muted-conversation modal so the selected hidden conversation can be unmuted without leaving the picker.
+- Added UI regression coverage for the exact muted-list `m` crash scenario and for the modal `u` unhide shortcut, then revalidated the focused UI suite with `40` passing tests.
 - Started a Ralph-loop investigation on chat mute detection beyond the current channel-only path: the official docs document `POST /chats/{chat_id}/mute` and `/unmute`, but the official chat-list sample shape and the live `/chats`, `/chats/{chat_id}`, and `/chats/{chat_id}/members` reads I probed on this tenant still do not expose any mute-state field, so the next practical step is a persisted local mute override fallback for chats while preserving the existing official channel mute detection.
 - Completed the chat mute follow-up by adding a persisted local mute registry for conversations, wiring it into the shared mute helper so locally muted chats are hidden and sync-suppressed just like officially muted channels, and adding an in-app muted-conversation picker so hidden chats can be unmuted and restored.
 - Added regression coverage for local mute registry persistence, local chat sync suppression, local mute-driven UI hiding, and unhide flow, then revalidated the focused store/sync/UI suites with `59` passing tests.
