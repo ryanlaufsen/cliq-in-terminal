@@ -1,4 +1,5 @@
-﻿from cliq_terminal.models import Conversation, Message, ReactionSummary, SyncEvent
+from cliq_terminal.models import Conversation, Message, ReactionSummary, SyncEvent
+from cliq_terminal.notify.manager import NotificationManager
 from cliq_terminal.store.db import Database
 
 
@@ -71,5 +72,34 @@ def test_conversation_upsert_updates_kind_and_chat_id() -> None:
         assert stored is not None
         assert stored.kind == "dm"
         assert stored.chat_id == "new-chat"
+    finally:
+        db.close()
+
+
+def test_notification_manager_dedupes_repeated_events(monkeypatch) -> None:
+    db = Database(":memory:")
+    sent: list[tuple[str, str]] = []
+    try:
+        manager = NotificationManager(db)
+        monkeypatch.setattr(manager, "_dispatch", lambda title, body: sent.append((title, body)))
+        monkeypatch.setattr(manager.focus_detector, "current_state", lambda: "unfocused")
+        event = SyncEvent(event_type="message", conversation_id="chat:1", message_id="m1", summary="Alex: hello")
+        assert manager.publish("Alex", "hello", event) is True
+        assert manager.publish("Alex", "hello", event) is False
+        assert sent == [("Alex", "hello")]
+    finally:
+        db.close()
+
+
+def test_notification_manager_respects_suppress_on_unknown_focus_policy(monkeypatch) -> None:
+    db = Database(":memory:")
+    sent: list[tuple[str, str]] = []
+    try:
+        manager = NotificationManager(db, focus_policy="suppress_on_unknown")
+        monkeypatch.setattr(manager, "_dispatch", lambda title, body: sent.append((title, body)))
+        monkeypatch.setattr(manager.focus_detector, "current_state", lambda: "unknown")
+        event = SyncEvent(event_type="message", conversation_id="chat:1", message_id="m1", summary="Alex: hello")
+        assert manager.publish("Alex", "hello", event) is False
+        assert sent == []
     finally:
         db.close()

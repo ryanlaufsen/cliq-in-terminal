@@ -1,6 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from textual.app import App, ComposeResult
 from textual.widgets import Select
@@ -531,6 +532,140 @@ def test_invalid_reaction_shortcode_is_rejected_before_api_call(tmp_path: Path, 
 
                 assert fake_client.called is False
                 assert "valid reaction shortcode" in str(app.query_one("#status").renderable)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_send_message_routes_channel_conversations_through_channel_endpoint(tmp_path: Path, monkeypatch) -> None:
+    class _RoutingClient:
+        def __init__(self) -> None:
+            self.chat_calls: list[tuple[str, str, str | None]] = []
+            self.channel_calls: list[tuple[str, str, str | None]] = []
+
+        def send_chat_message(self, chat_id: str, text: str, reply_to: str | None = None) -> str:
+            self.chat_calls.append((chat_id, text, reply_to))
+            return "chat-msg"
+
+        def send_channel_message(self, channel_unique_name: str, text: str, reply_to: str | None = None) -> str:
+            self.channel_calls.append((channel_unique_name, text, reply_to))
+            return "channel-msg"
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            client = _RoutingClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="channel:9",
+                        source_id="9",
+                        kind="channel",
+                        title="Engineering",
+                        chat_id="chat-9",
+                        channel_unique_name="engineering",
+                    )
+                )
+                app.client = client
+                app.app_mode = "main"
+                app.selected_conversation_id = "channel:9"
+                app.reply_target = "reply-1"
+                event = SimpleNamespace(value="Ship it", input=SimpleNamespace(value="Ship it"))
+
+                app.send_message(event)
+                await pilot.pause()
+
+                assert client.chat_calls == []
+                assert client.channel_calls == [("engineering", "Ship it", "reply-1")]
+                stored = db.list_messages("channel:9")
+                assert stored[-1].message_id == "channel-msg"
+                assert stored[-1].text == "Ship it"
+                assert stored[-1].reply_to == "reply-1"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_outbound_message_reconciliation_updates_existing_optimistic_row(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m-out",
+                        conversation_id="chat:1",
+                        sender_id="me",
+                        sender_name="Me",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Draft",
+                        is_outbound=True,
+                        raw_payload={"id": "m-out", "content": {"text": "Draft"}},
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                db.upsert_message(
+                    Message(
+                        message_id="m-out",
+                        conversation_id="chat:1",
+                        sender_id="user-alpha",
+                        sender_name="User Alpha",
+                        sent_at="2026-01-01T00:00:01Z",
+                        text="Sent",
+                        is_outbound=True,
+                        raw_payload={"id": "m-out", "content": {"text": "Sent"}},
+                    )
+                )
+                app.render_selected_conversation()
+                await pilot.pause()
+
+                stored = db.list_messages("chat:1")
+                assert len(stored) == 1
+                assert stored[0].message_id == "m-out"
+                assert stored[0].text == "Sent"
+                assert stored[0].sender_name == "Me"
         finally:
             db.close()
 
