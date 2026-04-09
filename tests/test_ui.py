@@ -266,6 +266,73 @@ def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeyp
     asyncio.run(exercise())
 
 
+def test_selecting_conversation_lazy_loads_messages_once_per_session(tmp_path: Path, monkeypatch) -> None:
+    class _HistoryClient:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, int, str | None]] = []
+
+        def get_messages(self, chat_id: str, limit: int = 50, before: str | None = None) -> list[Message]:
+            self.calls.append((chat_id, limit, before))
+            return [
+                Message(
+                    message_id="m1",
+                    conversation_id="chat:1",
+                    sender_id="u1",
+                    sender_name="Alex",
+                    sent_at="2026-01-01T00:00:00Z",
+                    text="Lazy loaded",
+                    raw_payload={"id": "m1", "time": "2026-01-01T00:00:00Z"},
+                )
+            ]
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            client = _HistoryClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+
+                app.client = client
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.render_selected_conversation()
+                app.load_latest_history("chat:1")
+                await pilot.pause()
+                await pilot.pause()
+
+                assert client.calls == [("1", 50, None)]
+                assert db.list_messages("chat:1")[-1].text == "Lazy loaded"
+
+                app.load_latest_history("chat:1")
+                await pilot.pause()
+                await pilot.pause()
+
+                assert client.calls == [("1", 50, None)]
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_file_message_renders_attachment_name_and_shows_open_button(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
