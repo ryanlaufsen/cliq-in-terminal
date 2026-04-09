@@ -104,6 +104,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started a Ralph-loop pass on the new message-rendering small fixes: the message list still shows raw upstream timestamps instead of local display time, and attachment rows that carry both a file/image plus body text still lose the attachment label if they were normalized before the richer attachment rendering landed.
 - Started a Ralph-loop follow-up for a logout-command regression report: removing the direct logout binding also removed the `Log Out` entry from Textual's command surface, so the next fix is to restore the main-mode command visibility without disturbing the repaired message-focus/navigation flow.
 - Restored `Log Out` as an explicit main-mode binding so Textual surfaces it in the footer/command panel again, while still keeping the auth-only actions hidden after login.
 - Tightened the UI regression checks so main mode must expose `logout`, auth mode must still hide it, and footer recomposition after auth-mode transitions must show `Log Out` once the app is back in main mode.
