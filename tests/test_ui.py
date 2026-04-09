@@ -330,6 +330,79 @@ def test_file_message_renders_attachment_name_and_shows_open_button(tmp_path: Pa
     asyncio.run(exercise())
 
 
+def test_cached_legacy_file_message_with_blank_text_renders_attachment_label(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.conn.execute(
+                    """
+                    INSERT INTO messages (message_id, conversation_id, sender_id, sender_name, sent_at, text, reply_to, is_outbound, raw_payload)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "m-file",
+                        "chat:1",
+                        "u1",
+                        "Alex",
+                        "1735689600000",
+                        "",
+                        None,
+                        0,
+                        json.dumps(
+                            {
+                                "id": "m-file",
+                                "time": 1735689600000,
+                                "type": "file",
+                                "content": {
+                                    "file": {"name": "legacy-image.png", "id": "file-1", "type": "image/png"},
+                                    "comment": "cached comment",
+                                },
+                            }
+                        ),
+                    ),
+                )
+                db.conn.commit()
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                message_label = app.query_one("#messages", MessageList).query("Label").last()
+                assert "[legacy-image.png]" in str(message_label.renderable)
+                assert "cached comment" in str(message_label.renderable)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_open_attachment_downloads_file_and_opens_browser(tmp_path: Path, monkeypatch) -> None:
     class _AttachmentClient:
         def __init__(self) -> None:
@@ -400,6 +473,76 @@ def test_open_attachment_downloads_file_and_opens_browser(tmp_path: Path, monkey
                 assert len(opened) == 1
                 assert opened[0].startswith("file:///")
                 assert "Opened attachment in browser: Invoice.pdf" in str(app.query_one("#status").renderable)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_open_attachment_scope_error_prompts_reauth_message(tmp_path: Path, monkeypatch) -> None:
+    class _AttachmentClient:
+        def download_file(self, file_id: str) -> tuple[bytes, str]:
+            raise RuntimeError(
+                'Cliq API error 401 for GET /files/file-1: {"code":"oauthtoken_scope_invalid","message":"The OAuth token passed does not have the required scope."}'
+            )
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m-file",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="[Invoice.pdf]",
+                        raw_payload={
+                            "id": "m-file",
+                            "time": 1735689600000,
+                            "type": "file",
+                            "content": {
+                                "file": {"name": "Invoice.pdf", "id": "file-1", "type": "application/pdf"},
+                            },
+                        },
+                    )
+                )
+
+                app.client = _AttachmentClient()
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.selected_message_id = "m-file"
+                app.render_selected_conversation()
+                await pilot.pause()
+
+                app.open_selected_attachment()
+                await pilot.pause()
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                assert "ZohoCliq.Attachments.READ" in status
+                assert "authenticate again" in status
         finally:
             db.close()
 

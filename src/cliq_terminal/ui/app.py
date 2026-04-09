@@ -1131,7 +1131,7 @@ class CliqTerminalApp(App[None]):
             webbrowser.open(target_path.as_uri())
             self._schedule_status_update(f"Opened attachment in browser: {file_name}")
         except Exception as exc:  # noqa: BLE001 - keep attachment open resilient
-            self._schedule_status_update(f"Failed to open attachment: {exc}")
+            self._schedule_status_update(self._attachment_open_error_message(exc))
 
     def _refresh_attachment_actions(self) -> None:
         actions = self.query_one("#attachment_actions", Horizontal)
@@ -1182,6 +1182,13 @@ class CliqTerminalApp(App[None]):
             handle.write(content)
         self.attachment_open_path_by_message_id[self.selected_message_id or path.name] = path
         return path
+
+    @staticmethod
+    def _attachment_open_error_message(exc: Exception) -> str:
+        text = str(exc)
+        if "oauthtoken_scope_invalid" in text and "/files/" in text:
+            return "Failed to open attachment: missing ZohoCliq.Attachments.READ scope. Log out and authenticate again."
+        return f"Failed to open attachment: {text}"
 
 
 def is_valid_reaction_shortcode(value: str) -> bool:

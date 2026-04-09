@@ -163,7 +163,7 @@ def normalize_message(chat_id: str, item: dict[str, Any]) -> Message:
     sender = item.get("sender") or {}
     content = item.get("content") or {}
     raw_reactions = item.get("reactions") or []
-    text = _message_text(item)
+    text = message_text_from_payload(item)
     return Message(
         message_id=str(item.get("id") or item.get("message_id") or ""),
         conversation_id=f"chat:{chat_id}",
@@ -212,7 +212,7 @@ def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]] | dict[str, 
     return re.sub(r"\{@([^}]+)\}", replace, text)
 
 
-def _message_text(item: dict[str, Any]) -> str:
+def message_text_from_payload(item: dict[str, Any]) -> str:
     content = item.get("content") or {}
     mentions = item.get("mentions") or []
     explicit_text = content.get("text") or item.get("text") or ""

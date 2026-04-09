@@ -5,6 +5,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from cliq_terminal.api.client import message_text_from_payload
 from cliq_terminal.models import Conversation, Message, ReactionSummary, SyncEvent
 
 
@@ -211,6 +212,7 @@ class Database:
         for row in reversed(rows):
             record = dict(row)
             reactions = reaction_rows_by_message[record["message_id"]]
+            raw_payload = json.loads(record["raw_payload"])
             messages.append(
                 Message(
                     message_id=record["message_id"],
@@ -218,7 +220,7 @@ class Database:
                     sender_id=record["sender_id"],
                     sender_name=record["sender_name"],
                     sent_at=record["sent_at"],
-                    text=record["text"],
+                    text=record["text"] or message_text_from_payload(raw_payload),
                     reply_to=record["reply_to"],
                     is_outbound=bool(record["is_outbound"]),
                     reactions=[
@@ -230,7 +232,7 @@ class Database:
                         )
                         for entry in reactions
                     ],
-                    raw_payload=json.loads(record["raw_payload"]),
+                    raw_payload=raw_payload,
                 )
             )
         return messages

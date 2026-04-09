@@ -104,6 +104,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Followed up on `TODO.md` small fix 12 after live usage exposed two gaps: older cached file/image messages were still rendering as blank lines because their stored `text` column predated the attachment-label normalization, and attachment opening surfaced a raw 401 instead of telling the operator to re-auth with the new `ZohoCliq.Attachments.READ` scope.
+- Fixed cached attachment rendering by deriving display text from the stored raw payload whenever an older message row still has blank text, so historical cached attachments now show `[filename.ext]` plus any saved comment without needing a full resync.
+- Hardened the attachment-open failure path so `oauthtoken_scope_invalid` on `GET /files/{file_id}` now produces a direct "log out and authenticate again" status message that explicitly mentions `ZohoCliq.Attachments.READ`.
+- Added regression coverage for stale cached attachment rows and the clearer re-auth guidance on attachment scope failures, then revalidated the full suite with `63` passing tests.
 - Completed `TODO.md` small fix 12 by rendering file/image messages as attachment labels with optional comment text, adding an `Open Attachment` action in the message pane plus footer command, and downloading the selected file through Zoho's official `GET /files/{file_id}` API before opening it in the browser.
 - Added attachment-focused regression coverage for file-message normalization, the `Attachments.READ` scope and file-download API route, and the UI path that reveals the open-attachment control and launches the selected attachment.
 - Revalidated the suite after the attachment-rendering pass: focused normalization/API/UI checks passed first, then the remaining focused groups and the full suite passed.
