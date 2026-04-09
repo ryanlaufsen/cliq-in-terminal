@@ -837,6 +837,55 @@ def test_muted_list_modal_shows_unhide_shortcut_hint(tmp_path: Path, monkeypatch
     asyncio.run(exercise())
 
 
+def test_muted_list_modal_keeps_action_buttons_visible(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test(size=(80, 12)) as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+
+                modal = app.screen
+                assert isinstance(modal, MutedConversationScreen)
+                assert modal.query_one("#muted_conversation_apply").display is not False
+                assert modal.query_one("#muted_conversation_cancel").display is not False
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_message_timestamp_formats_in_local_time() -> None:
     assert format_message_timestamp(
         "1735689600000",

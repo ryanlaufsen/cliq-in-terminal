@@ -409,7 +409,7 @@ class CliqTerminalApp(App[None]):
 
     #muted_conversation_dialog {
         width: 70;
-        height: 10;
+        height: auto;
         padding: 1 2;
         border: round #f0c674;
         background: #20262e;
