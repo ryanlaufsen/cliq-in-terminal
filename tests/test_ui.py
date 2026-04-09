@@ -337,6 +337,138 @@ def test_file_message_renders_attachment_name_and_shows_open_button(tmp_path: Pa
     asyncio.run(exercise())
 
 
+def test_main_ui_hides_muted_conversations_from_visible_list(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="channel:muted",
+                        source_id="muted",
+                        kind="channel",
+                        title="#Muted",
+                        chat_id="chat-muted",
+                        raw_json='{"muted_interval":"292278994-08-16T23:12:55-08:00"}',
+                    )
+                )
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                items = list(app.query_one("#conversations", ConversationList).query("ListItem"))
+                assert [item.name for item in items] == ["chat:1"]
+                assert app.selected_conversation_id == "chat:1"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_hidden_muted_selected_conversation_falls_back_to_first_visible(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="channel:muted",
+                        source_id="muted",
+                        kind="channel",
+                        title="#Muted",
+                        chat_id="chat-muted",
+                        raw_json='{"muted_interval":"292278994-08-16T23:12:55-08:00"}',
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m-muted",
+                        conversation_id="channel:muted",
+                        sender_id="u1",
+                        sender_name="Muted",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Hidden",
+                    )
+                )
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Visible",
+                    )
+                )
+
+                app.selected_conversation_id = "channel:muted"
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                assert app.selected_conversation_id == "chat:1"
+                labels = [str(label.renderable) for label in app.query_one("#messages", MessageList).query("Label")]
+                assert any("Visible" in label for label in labels)
+                assert all("Hidden" not in label for label in labels)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_message_timestamp_formats_in_local_time() -> None:
     assert format_message_timestamp(
         "1735689600000",

@@ -11,6 +11,7 @@ A local CLI/TUI client for Zoho Cliq built around Zoho's official OAuth 2.0 and 
 - Add and remove your own reactions
 - Poll for new messages and reaction changes with SQLite-backed dedupe
 - Skip message-history polling for conversations whose list payload marks them as currently muted
+- Hide currently muted conversations from the visible conversation list while retaining their cached local state
 - Resume from local cache on startup
 - Integrated first-run OAuth flow inside the app when no refresh token is configured
 - Send desktop notifications when the app is not focused

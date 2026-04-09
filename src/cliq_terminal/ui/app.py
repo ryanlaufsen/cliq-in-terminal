@@ -27,7 +27,7 @@ from cliq_terminal.config import AppConfig
 from cliq_terminal.models import Conversation, Message
 from cliq_terminal.notify.manager import NotificationManager
 from cliq_terminal.store.db import Database
-from cliq_terminal.sync.engine import SyncEngine
+from cliq_terminal.sync.engine import SyncEngine, conversation_is_muted
 from cliq_terminal.ui.retry_countdown import RetryCountdown, countdown_from_text, render_countdown_text
 
 
@@ -920,13 +920,23 @@ class CliqTerminalApp(App[None]):
     def _apply_sync_result(self, result) -> None:
         if self.app_mode != "main":
             return
-        self.query_one("#conversations", ConversationList).set_items(result.conversations)
-        if not self.selected_conversation_id and result.conversations:
-            self.selected_conversation_id = result.conversations[0].conversation_id
+        visible_conversations = self._visible_conversations(result.conversations)
+        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
+        if self.selected_conversation_id and not any(
+            conversation.conversation_id == self.selected_conversation_id for conversation in visible_conversations
+        ):
+            self.selected_conversation_id = visible_conversations[0].conversation_id if visible_conversations else None
+            self.selected_message_id = None
+        if not self.selected_conversation_id and visible_conversations:
+            self.selected_conversation_id = visible_conversations[0].conversation_id
             self.render_selected_conversation()
             self.action_focus_messages()
-        else:
+        elif not visible_conversations:
+            self.query_one("#messages", MessageList).set_items([])
             self._refresh_attachment_actions()
+            self._set_status("All visible conversations are muted")
+        else:
+            self.render_selected_conversation()
         for event in result.events:
             conversation = self.db.get_conversation(event.conversation_id)
             if conversation:
@@ -1017,6 +1027,16 @@ class CliqTerminalApp(App[None]):
     def render_selected_conversation(self) -> None:
         if not self.selected_conversation_id:
             return
+        visible_conversations = self._visible_conversations()
+        if not any(conversation.conversation_id == self.selected_conversation_id for conversation in visible_conversations):
+            self.selected_conversation_id = visible_conversations[0].conversation_id if visible_conversations else None
+            self.selected_message_id = None
+            if not self.selected_conversation_id:
+                self.query_one("#conversations", ConversationList).set_items([])
+                self.query_one("#messages", MessageList).set_items([])
+                self._refresh_attachment_actions()
+                self._set_status("All visible conversations are muted")
+                return
         self.db.clear_unread_count(self.selected_conversation_id)
         requested_selected_message_id = self.selected_message_id
         messages = self.db.list_messages(self.selected_conversation_id, limit=100)
@@ -1027,13 +1047,17 @@ class CliqTerminalApp(App[None]):
         if requested_selected_message_id:
             self.pending_selected_message_id = requested_selected_message_id
             self.call_after_refresh(self._stabilize_message_selection, requested_selected_message_id)
-        self.query_one("#conversations", ConversationList).set_items(self.db.list_conversations())
+        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
         if messages and self.selected_message_id is None:
             self.selected_message_id = messages[-1].message_id
         self._refresh_attachment_actions()
         conversation = self.db.get_conversation(self.selected_conversation_id)
         if conversation:
             self._set_status(f"Viewing {conversation.title}")
+
+    def _visible_conversations(self, conversations: list[Conversation] | None = None) -> list[Conversation]:
+        source = conversations if conversations is not None else self.db.list_conversations()
+        return [conversation for conversation in source if not conversation_is_muted(conversation)]
 
     @on(Button.Pressed, "#open_attachment")
     def handle_open_attachment_button(self, _: Button.Pressed) -> None:
