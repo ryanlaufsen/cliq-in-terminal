@@ -41,6 +41,7 @@ Request these OAuth scopes during consent:
 - `ZohoCliq.Chats.READ`
 - `ZohoCliq.Channels.READ`
 - `ZohoCliq.Messages.READ`
+- `ZohoCliq.Attachments.READ`
 - `ZohoCliq.messageactions.READ`
 - `ZohoCliq.messageactions.CREATE`
 - `ZohoCliq.messageactions.DELETE`
@@ -102,6 +103,7 @@ cliq-terminal-auth
 - `R`: reply to the currently selected message
 - `+`: add reaction to the selected message
 - `-`: remove your reaction from the selected message
+- `o`: open the selected attachment in your browser
 - `q`: quit
 
 ## Focus and Notification Behavior
@@ -163,5 +165,6 @@ For the full test inventory, grouped run order, and parallel PowerShell job exam
 - Reply support depends on Zoho accepting `reply_to` for the target conversation route.
 - Reaction-change detection compares snapshots of cached messages; it does not imply a dedicated reaction event endpoint.
 - Existing refresh tokens authorized before the `ZohoCliq.messageactions.*` scopes were added will need fresh user consent before reaction reads/writes can be verified live.
+- Existing refresh tokens authorized before the `ZohoCliq.Attachments.READ` scope was added will need fresh user consent before in-app attachment opening can work.
 - Windows notifications are best effort and may vary by host terminal and desktop policy.
-- This MVP prioritizes plain text rendering over full rich content fidelity.
+- Rich attachment rendering is still intentionally minimal: file/image messages render as attachment labels plus any comment text, and opening the file downloads it via the official API before handing it to the browser.

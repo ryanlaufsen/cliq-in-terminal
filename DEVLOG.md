@@ -104,6 +104,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed `TODO.md` small fix 12 by rendering file/image messages as attachment labels with optional comment text, adding an `Open Attachment` action in the message pane plus footer command, and downloading the selected file through Zoho's official `GET /files/{file_id}` API before opening it in the browser.
+- Added attachment-focused regression coverage for file-message normalization, the `Attachments.READ` scope and file-download API route, and the UI path that reveals the open-attachment control and launches the selected attachment.
+- Revalidated the suite after the attachment-rendering pass: focused normalization/API/UI checks passed first, then the remaining focused groups and the full suite passed.
 - Completed `TODO.md` small fix 11 by adding panel-level loading indicators for conversation refreshes and message-history paging, so the left panel now shows a refresh banner during sync and the right panel shows a refresh/history-loading banner while data is being fetched.
 - Added UI regression coverage for the new loading indicators and tightened message-selection stabilization so the previously selected message survives list rerenders triggered by loading-state updates.
 - Revalidated the suite after the loading-indicator pass: focused UI/layout and data/store/sync groups passed before the final full-suite run.

@@ -33,7 +33,7 @@ Deliver a working first version with clean local architecture, docs, and validat
 ## Context
 There may not be an official real-time personal-account event stream available in the current public Zoho Cliq docs, so design this app around official OAuth + REST APIs with incremental polling/sync and local state.
 
-Use the official Zoho API surface as the source of truth:
+Do not assume API request and response shapes. Use official API documentation as the soruce of truth, e.g., the Zoho API surface:
 - OAuth 2.0 with refresh-token-based access token renewal
 - chats list for DMs and group chats
 - channels list for channels
@@ -143,7 +143,7 @@ Use this numbered workflow for each devlog next-step or todo small fixes item:
 17. Commit devlog changes
 18. Revised next steps/status
 
-After the goal is achieved, continue on to the next work item by starting at 1) Goal, repeating the process until returns on next steps are minimal. Ensure agent tasks are refreshed for each item.
+After the goal is achieved, continue on to the next work item by starting at 1) Goal, repeating the process until returns on next steps are minimal. Ensure agent tasks are refreshed for each item. Remember to commit your work as you progress through the workflow!
 
 Additional Ralph loop rules:
 - Check `TODO.md` for small fixes and prioritize them before the next item in the devlog.

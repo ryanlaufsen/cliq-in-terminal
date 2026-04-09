@@ -14,7 +14,7 @@ The following things need to be fixed when you (the agent) find the time to slot
 9. Done: "Authenticate" and "Copy Auth URL" no longer show after successful login
 10. Done: scrolling up past the last available message now fetches older messages
 11. Done: add a loading indicator in the relevant panel(s) when refreshing or fetching data
-12. Images and files currently render as a blank line. Please render as [{filename}.{extension}] and show buttons and menu options to open them in the browser
+12. Done: images and files now render as [{filename}.{extension}] and can be opened in the browser from the message pane
 
 ### Backlog
 1. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.

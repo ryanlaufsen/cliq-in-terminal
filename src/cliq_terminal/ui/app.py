@@ -17,6 +17,7 @@ from textual.events import AppBlur, AppFocus, Key
 from textual.message import Message as TextualMessage
 from textual.reactive import reactive
 from textual.screen import ModalScreen
+from textual.timer import Timer
 from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Select, Static
 
 from cliq_terminal.api.client import ZohoCliqClient
@@ -492,6 +493,7 @@ class CliqTerminalApp(App[None]):
         self.history_exhausted_for: set[str] = set()
         self.pending_selected_message_id: str | None = None
         self.attachment_open_path_by_message_id: dict[str, Path] = {}
+        self.poll_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -547,6 +549,7 @@ class CliqTerminalApp(App[None]):
     def on_mount(self) -> None:
         self.title = self.config.terminal_title
         self._restore_theme_preference()
+        self.poll_timer = self.set_interval(self.config.poll_interval_seconds, self._poll_refresh, pause=True)
         self.call_after_refresh(self._initialize_state)
 
     def watch_app_mode(self, _: str) -> None:
@@ -625,11 +628,15 @@ class CliqTerminalApp(App[None]):
         self.client = ZohoCliqClient(self.config, self.token_manager)
         self.sync_engine = SyncEngine(self.db, self.client)
         self.app_mode = "main"
+        if self.poll_timer:
+            self.poll_timer.resume()
         self._update_layout()
         self._set_status("Authenticated. Loading conversations...")
 
     def _show_auth_setup(self, status: AuthStatus) -> None:
         self.app_mode = "auth"
+        if self.poll_timer:
+            self.poll_timer.pause()
         self._update_layout()
         summary = self.query_one("#auth_summary", Static)
         url_widget = self.query_one("#auth_url", Static)
@@ -747,6 +754,8 @@ class CliqTerminalApp(App[None]):
         self.token_manager = None
         self.client = None
         self.sync_engine = None
+        if self.poll_timer:
+            self.poll_timer.pause()
         self.reply_target = None
         self.history_loading_for.clear()
         self.history_exhausted_for.clear()
@@ -830,8 +839,15 @@ class CliqTerminalApp(App[None]):
         try:
             result = self.sync_engine.sync_once()
             self.call_from_thread(self._apply_sync_result, result)
+        except Exception as exc:  # noqa: BLE001 - keep automatic polling failures visible
+            self.call_from_thread(self._handle_refresh_failure, str(exc))
         finally:
             self._schedule_refreshing(False)
+
+    def _poll_refresh(self) -> None:
+        if self.app_mode != "main" or self.is_refreshing or not self.sync_engine:
+            return
+        self.action_refresh()
 
     def _apply_sync_result(self, result) -> None:
         if self.app_mode != "main":
@@ -964,6 +980,10 @@ class CliqTerminalApp(App[None]):
         else:
             notice.update("")
             notice.add_class("hidden")
+
+    def _handle_refresh_failure(self, error: str) -> None:
+        self._set_sync_notice(f"Refresh failed: {error}")
+        self._set_status(f"Refresh failed: {error}")
 
     @work(exclusive=False, thread=True)
     def load_older_history(self, conversation_id: str) -> None:
