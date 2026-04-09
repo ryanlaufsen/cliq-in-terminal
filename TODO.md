@@ -20,6 +20,7 @@ The following things need to be fixed when you (the agent) find the time to slot
 15. Done: when a message has both image and text, render `[{filename}.{extension}]` along with the text
 16. Done: skip message polling for conversations whose payload is currently marked muted (confirmed live for channels; chat support depends on Zoho exposing mute metadata in `/chats`)
 17. Done: hide muted conversations from the visible UI list while keeping their cache intact
+18. Done: add a local mute/unmute fallback for chats so they can be hidden and sync-suppressed even though sampled official `/chats` payloads do not expose mute state
 
 ### Backlog
 1. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
