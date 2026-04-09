@@ -492,9 +492,30 @@ class CliqTerminalApp(App[None]):
         self._restore_theme_preference()
         self.call_after_refresh(self._initialize_state)
 
+    def watch_app_mode(self, _: str) -> None:
+        self.refresh_bindings()
+
     def watch_theme(self, theme: str) -> None:
         if theme in self.available_themes:
             self.db.set_sync_value(THEME_PREFERENCE_KEY, theme)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        auth_only_actions = {"start_auth", "copy_auth_url"}
+        main_only_actions = {
+            "logout",
+            "refresh",
+            "focus_conversations",
+            "focus_messages",
+            "focus_composer",
+            "reply",
+            "react",
+            "unreact",
+        }
+        if self.app_mode == "auth" and action in main_only_actions:
+            return False
+        if self.app_mode == "main" and action in auth_only_actions:
+            return False
+        return True
 
     def _restore_theme_preference(self) -> None:
         saved_theme = self.db.get_sync_value(THEME_PREFERENCE_KEY)

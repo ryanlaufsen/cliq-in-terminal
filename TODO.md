@@ -10,8 +10,8 @@ The following things need to be fixed when you (the agent) find the time to slot
 4. Done: make a combobox for valid reaction shortcodes and reject invalid input
 6. I still do not see channels (e.g. #intellishipper-backend), only groups and DMs.
 7. Done: users mentioned with "@" now render in the message as `@FirstName` when the payload includes a matching mention record
-8. Move "Log Out" into the command panel
-9. "Authenticate" and "Copy Auth URL" don't need to show after successful login
+8. Done: move "Log Out" into the command panel
+9. Done: "Authenticate" and "Copy Auth URL" no longer show after successful login
 10. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
 1.  Shift + arrow keys should select multiple messages. Add the option to forward messages when selected.
 

@@ -166,10 +166,11 @@ def normalize_reactions(payload: dict[str, Any]) -> list[ReactionSummary]:
     return list(_coerce_reactions(items))
 
 
-def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]]) -> str:
+def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]] | dict[str, dict[str, Any]]) -> str:
+    mention_items = mentions.values() if isinstance(mentions, dict) else mentions
     mention_names = {
         str(mention.get("user_id") or mention.get("id") or ""): mention.get("name") or ""
-        for mention in mentions
+        for mention in mention_items
         if (mention.get("user_id") or mention.get("id")) and mention.get("name")
     }
     if not mention_names:

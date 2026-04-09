@@ -428,6 +428,50 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
     asyncio.run(exercise())
 
 
+def test_main_mode_footer_hides_auth_actions_and_keeps_logout(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                actions = {active.binding.action for active in app.active_bindings.values()}
+                assert "logout" in actions
+                assert "start_auth" not in actions
+                assert "copy_auth_url" not in actions
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_auth_mode_footer_shows_auth_actions_and_hides_logout(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(_make_config(tmp_path, client_id="client-id"), db)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                actions = {active.binding.action for active in app.active_bindings.values()}
+                assert "start_auth" in actions
+                assert "copy_auth_url" in actions
+                assert "logout" not in actions
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_reaction_picker_uses_curated_shortcode_options() -> None:
     async def exercise() -> None:
         app = App()

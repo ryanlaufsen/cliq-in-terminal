@@ -30,9 +30,15 @@ def test_compact_layout_keeps_key_text_visible() -> None:
             app = CliqTerminalApp(config, db)
             async with app.run_test(headless=True, size=(86, 12)) as pilot:
                 await pilot.pause(1.0)
-                svg = app.export_screenshot()
-            assert "Conversations" in svg
-            assert "Messages" in svg
+                title = app.query_one("#auth_title")
+                save_button = app.query_one("#save_auth_config")
+                start_button = app.query_one("#start_auth")
+                assert title.region.height > 0
+                assert save_button.region.height > 0
+                assert start_button.region.height > 0
+                assert title.region.y < app.size.height
+                assert save_button.region.y < app.size.height
+                assert start_button.region.y < app.size.height
         finally:
             db.close()
 
