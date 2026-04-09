@@ -104,6 +104,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started a Ralph-loop follow-up for a logout-command regression report: removing the direct logout binding also removed the `Log Out` entry from Textual's command surface, so the next fix is to restore the main-mode command visibility without disturbing the repaired message-focus/navigation flow.
+- Completed `TODO.md` small fix 13 by centralizing `retry in {number}s` rendering through a lightweight countdown helper, wiring the status bar and channel-throttle notice to refresh once per second, and proving both surfaces now decrement live instead of staying frozen between polls.
+- Revalidated the retry-countdown fix with focused UI/sync checks first and then the full suite, ending at `68` passing tests.
 - Followed up on a message-pane navigation regression report after the attachment work: the `v` action still existed, but the app was too willing to leave focus in other widgets, which made message navigation feel broken in normal usage even though the binding remained in code.
 - Fixed the interaction flow by returning focus to the message list after the initial conversation render, after explicit conversation selection, and after sending a message, so arrow-key navigation works again without requiring the user to recover focus manually.
 - Added regression coverage for initial main-mode focus, the explicit `v` focus action, attachment-action coexistence, and conversation-selection focus handoff so future UI changes have to preserve message-list navigation.
