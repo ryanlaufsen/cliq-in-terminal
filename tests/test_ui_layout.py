@@ -57,6 +57,8 @@ def test_auth_layout_keeps_consent_actions_visible_in_short_window() -> None:
                 assert start_button.region.y < screen_height
                 assert copy_button.region.y < screen_height
                 assert save_button.region.y < screen_height
+                assert start_button.region.x + start_button.region.width <= app.size.width
+                assert copy_button.region.x + copy_button.region.width <= app.size.width
         finally:
             db.close()
 

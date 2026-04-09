@@ -270,6 +270,11 @@ class CliqTerminalApp(App[None]):
         margin: 1 0 0 0;
     }
 
+    #auth_url_label {
+        width: auto;
+        margin: 1 1 0 0;
+    }
+
     #auth_url {
         height: 4;
         margin: 1 0 0 0;
@@ -277,11 +282,6 @@ class CliqTerminalApp(App[None]):
         border: round #888;
         background: #11161b;
         color: #d9e2ec;
-    }
-
-    #auth_actions {
-        height: auto;
-        width: auto;
     }
 
     #start_auth {
@@ -387,12 +387,9 @@ class CliqTerminalApp(App[None]):
                 ),
                 Horizontal(
                     Static("Consent URL", id="auth_url_label", classes="panel_title"),
-                    Horizontal(
-                        Button("Start OAuth", id="start_auth", variant="primary"),
-                        Button("Copy URL", id="copy_auth_url"),
-                        Button("Retry Load", id="retry_auth"),
-                        id="auth_actions",
-                    ),
+                    Button("Start OAuth", id="start_auth", variant="primary"),
+                    Button("Copy URL", id="copy_auth_url"),
+                    Button("Retry Load", id="retry_auth"),
                     id="auth_url_row",
                 ),
                 Static("", id="auth_url"),
