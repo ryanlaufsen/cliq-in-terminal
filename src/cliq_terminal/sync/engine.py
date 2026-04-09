@@ -30,8 +30,10 @@ class SyncEngine:
         conversations: list[Conversation] = []
         cached_channels = self._cached_channel_conversations()
         had_previous_sync = bool(self.db.get_sync_value("last_sync_at"))
+        chats: list[Conversation] = []
         try:
-            conversations.extend(self.client.list_chats())
+            chats = self.client.list_chats()
+            conversations.extend(chats)
         except Exception as exc:  # noqa: BLE001 - keep UI resilient
             self.failure_count += 1
             errors.append(str(exc))
@@ -42,7 +44,7 @@ class SyncEngine:
             )
         else:
             try:
-                conversations.extend(self.client.list_channels())
+                conversations.extend(self.client.list_channels(self._oldest_last_message_at(chats)))
                 self.channel_failure_count = 0
                 self.db.set_sync_value("channels_backoff_until", "")
             except Exception as exc:  # noqa: BLE001 - keep UI resilient
@@ -123,6 +125,13 @@ class SyncEngine:
 
     def _cached_channel_conversations(self) -> list[Conversation]:
         return [conversation for conversation in self.db.list_conversations() if conversation.kind == "channel"]
+
+    @staticmethod
+    def _oldest_last_message_at(conversations: list[Conversation]) -> str | None:
+        timestamps = [conversation.last_message_at for conversation in conversations if conversation.last_message_at]
+        if not timestamps:
+            return None
+        return min(timestamps)
 
     def _channel_backoff_active(self) -> bool:
         value = self.db.get_sync_value("channels_backoff_until")

@@ -27,7 +27,7 @@ class _PartialFailureClient:
             )
         ]
 
-    def list_channels(self) -> list[Conversation]:
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
         raise RuntimeError("channel fetch failed")
 
     def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
@@ -56,7 +56,7 @@ class _PerConversationFailureClient:
             )
         ]
 
-    def list_channels(self) -> list[Conversation]:
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
         return [
             Conversation(
                 conversation_id="channel:9",
@@ -101,7 +101,7 @@ class _UnreadTrackingClient:
             )
         ]
 
-    def list_channels(self) -> list[Conversation]:
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
         return []
 
     def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
@@ -158,6 +158,7 @@ def test_sync_once_tracks_unread_for_new_inbound_messages_after_initial_sync() -
 class _ChannelThrottleClient:
     def __init__(self) -> None:
         self.channel_calls = 0
+        self.oldest_non_channel_at: str | None = None
 
     def list_chats(self) -> list[Conversation]:
         return [
@@ -170,8 +171,9 @@ class _ChannelThrottleClient:
             )
         ]
 
-    def list_channels(self) -> list[Conversation]:
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
         self.channel_calls += 1
+        self.oldest_non_channel_at = oldest_non_channel_at
         raise RuntimeError(
             'Cliq API error 429 for GET /channels: {"code":"request_limit_exceeded","message":"You have exceeded the URL throttle limits."}'
         )
@@ -199,6 +201,7 @@ def test_sync_once_keeps_cached_channels_visible_when_channels_endpoint_is_throt
         ids = [conversation.conversation_id for conversation in result.conversations]
         assert "chat:1" in ids
         assert "channel:9" in ids
+        assert client.oldest_non_channel_at is None
         assert any("retry in" in error for error in result.errors)
         assert db.get_sync_value("channels_backoff_until") != ""
     finally:
@@ -225,5 +228,53 @@ def test_sync_once_skips_channels_endpoint_while_channel_backoff_is_active() -> 
         assert client.channel_calls == 0
         assert "channel:9" in [conversation.conversation_id for conversation in result.conversations]
         assert any("backoff active" in error for error in result.errors)
+    finally:
+        db.close()
+
+
+class _ChannelPaginationWindowClient:
+    def __init__(self) -> None:
+        self.oldest_non_channel_at: str | None = None
+
+    def list_chats(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+                last_message_at="2026-01-01T00:00:00+00:00",
+            )
+        ]
+
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
+        self.oldest_non_channel_at = oldest_non_channel_at
+        return [
+            Conversation(
+                conversation_id="channel:9",
+                source_id="9",
+                kind="channel",
+                title="Engineering",
+                chat_id="chat-9",
+                channel_unique_name="engineering",
+                last_message_at="2026-02-01T00:00:00+00:00",
+            )
+        ]
+
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
+        return []
+
+
+def test_sync_once_uses_oldest_dm_or_group_timestamp_to_bound_channel_pagination() -> None:
+    db = Database(":memory:")
+    try:
+        client = _ChannelPaginationWindowClient()
+
+        result = SyncEngine(db, client).sync_once()
+
+        assert client.oldest_non_channel_at == "2026-01-01T00:00:00+00:00"
+        ids = [conversation.conversation_id for conversation in result.conversations]
+        assert ids == ["channel:9", "chat:1"]
     finally:
         db.close()

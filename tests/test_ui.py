@@ -430,6 +430,85 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
     asyncio.run(exercise())
 
 
+def test_refresh_loading_indicator_visibility_tracks_refresh_state(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                await pilot.pause()
+
+                conversation_loading = app.query_one("#conversation_loading")
+                message_loading = app.query_one("#message_loading")
+                assert conversation_loading.has_class("hidden")
+                assert message_loading.has_class("hidden")
+
+                app._set_refreshing(True)
+                await pilot.pause()
+                assert not conversation_loading.has_class("hidden")
+                assert not message_loading.has_class("hidden")
+
+                app._set_refreshing(False)
+                await pilot.pause()
+                assert conversation_loading.has_class("hidden")
+                assert message_loading.has_class("hidden")
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_history_loading_indicator_overrides_message_panel_during_paging(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                await pilot.pause()
+
+                conversation_loading = app.query_one("#conversation_loading")
+                message_loading = app.query_one("#message_loading")
+
+                app._set_refreshing(True)
+                app._set_history_loading(True)
+                await pilot.pause()
+                assert not conversation_loading.has_class("hidden")
+                assert not message_loading.has_class("hidden")
+
+                app._set_refreshing(False)
+                await pilot.pause()
+                assert conversation_loading.has_class("hidden")
+                assert not message_loading.has_class("hidden")
+
+                app._set_history_loading(False)
+                await pilot.pause()
+                assert message_loading.has_class("hidden")
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_main_mode_footer_hides_auth_actions_and_keeps_logout(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
@@ -694,6 +773,166 @@ def test_outbound_message_reconciliation_updates_existing_optimistic_row(tmp_pat
                 assert stored[0].message_id == "m-out"
                 assert stored[0].text == "Sent"
                 assert stored[0].sender_name == "Me"
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_loading_older_history_prepends_messages_and_keeps_current_top_selected(tmp_path: Path, monkeypatch) -> None:
+    class _HistoryPagingClient:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, int, str | None]] = []
+
+        def get_messages(self, chat_id: str, limit: int = 50, before: str | None = None) -> list[Message]:
+            self.calls.append((chat_id, limit, before))
+            if before == "1735689570000":
+                return [
+                    Message(
+                        message_id="m0",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689540000",
+                        text="Older",
+                        raw_payload={"time": 1735689540000},
+                    )
+                ]
+            return []
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            client = _HistoryPagingClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="Newest",
+                        raw_payload={"time": 1735689600000},
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m2",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689570000",
+                        text="Oldest loaded",
+                        raw_payload={"time": 1735689570000},
+                    )
+                )
+
+                app.client = client
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.selected_message_id = "m2"
+                app.render_selected_conversation()
+                await pilot.pause()
+
+                app._load_older_history_now("chat:1")
+                await pilot.pause()
+                await pilot.pause()
+
+                stored = db.list_messages("chat:1")
+                assert [message.message_id for message in stored] == ["m0", "m2", "m1"]
+                assert client.calls == [("1", 50, "1735689570000")]
+                assert app.selected_message_id == "m2"
+                assert app.query_one("#messages", MessageList).index == 1
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_loading_older_history_marks_exhausted_when_no_more_messages_exist(tmp_path: Path, monkeypatch) -> None:
+    class _HistoryPagingClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def get_messages(self, chat_id: str, limit: int = 50, before: str | None = None) -> list[Message]:
+            self.calls += 1
+            return []
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            client = _HistoryPagingClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="Only message",
+                        raw_payload={"time": 1735689600000},
+                    )
+                )
+
+                app.client = client
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.selected_message_id = "m1"
+                app.render_selected_conversation()
+                await pilot.pause()
+
+                app._load_older_history_now("chat:1")
+                await pilot.pause()
+                await pilot.pause()
+                app._load_older_history_now("chat:1")
+                await pilot.pause()
+                await pilot.pause()
+
+                assert client.calls == 1
+                assert "chat:1" in app.history_exhausted_for
+                assert "No older messages available" in str(app.query_one("#status").renderable)
         finally:
             db.close()
 

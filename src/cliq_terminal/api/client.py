@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime, timezone
 import json
 import re
 from typing import Any
@@ -47,7 +48,7 @@ class ZohoCliqClient:
         payload = self._request("GET", "/chats", params={"limit": 100})
         return [normalize_chat(item) for item in payload.get("chats", []) if item.get("chat_type") != "bot"]
 
-    def list_channels(self) -> list[Conversation]:
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
         channels: list[Conversation] = []
         next_token: str | None = None
         while True:
@@ -58,14 +59,14 @@ class ZohoCliqClient:
             for item in payload.get("channels", []):
                 channels.append(normalize_channel(item))
             next_token = payload.get("next_token")
-            if not next_token:
+            if not next_token or _should_stop_channel_pagination(channels, oldest_non_channel_at):
                 break
         return channels
 
     def get_messages(self, chat_id: str, limit: int = 50, before: str | None = None) -> list[Message]:
         params: dict[str, Any] = {"limit": limit}
         if before:
-            params["before"] = before
+            params["totime"] = before
         payload = self._request("GET", f"/chats/{chat_id}/messages", params=params)
         return [normalize_message(chat_id, item) for item in payload.get("data", payload.get("messages", []))]
 
@@ -182,3 +183,31 @@ def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]] | dict[str, 
         return f"@{name}" if name else match.group(0)
 
     return re.sub(r"\{@([^}]+)\}", replace, text)
+
+
+def _should_stop_channel_pagination(channels: list[Conversation], oldest_non_channel_at: str | None) -> bool:
+    cutoff = _parse_timestamp(oldest_non_channel_at)
+    if cutoff is None:
+        return True
+    channel_timestamps = [_parse_timestamp(channel.last_message_at) for channel in channels]
+    valid_timestamps = [timestamp for timestamp in channel_timestamps if timestamp is not None]
+    if not valid_timestamps:
+        return True
+    return min(valid_timestamps) <= cutoff
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed

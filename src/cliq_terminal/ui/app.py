@@ -3,12 +3,14 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+import threading
 
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
-from textual.events import AppBlur, AppFocus
+from textual.css.query import NoMatches
+from textual.events import AppBlur, AppFocus, Key
 from textual.message import Message as TextualMessage
 from textual.reactive import reactive
 from textual.screen import ModalScreen
@@ -113,6 +115,11 @@ class MessageSelected(TextualMessage):
         super().__init__()
 
 
+class OlderHistoryRequested(TextualMessage):
+    def __init__(self) -> None:
+        super().__init__()
+
+
 class ConversationList(ListView):
     def __init__(self, *children: ListItem, **kwargs) -> None:
         super().__init__(*children, **kwargs)
@@ -190,6 +197,14 @@ class MessageList(ListView):
     def emit_highlight(self, event: ListView.Highlighted) -> None:
         if event.item and event.item.name:
             self.post_message(MessageSelected(event.item.name))
+
+    @on(Key)
+    def request_older_history_at_top(self, event: Key) -> None:
+        if event.key not in {"up", "pageup", "home"}:
+            return
+        if self.index not in {None, 0}:
+            return
+        self.post_message(OlderHistoryRequested())
 
 
 class CliqTerminalApp(App[None]):
@@ -372,6 +387,11 @@ class CliqTerminalApp(App[None]):
         color: #b7c0c9;
     }
 
+    .loading_indicator {
+        color: #f0c674;
+        margin: 0 0 1 0;
+    }
+
     .conversation_label {
         width: 100%;
         color: #e8edf2;
@@ -432,6 +452,8 @@ class CliqTerminalApp(App[None]):
     selected_conversation_id: reactive[str | None] = reactive(None)
     selected_message_id: reactive[str | None] = reactive(None)
     app_mode: reactive[str] = reactive("auth")
+    is_refreshing: reactive[bool] = reactive(False)
+    is_history_loading: reactive[bool] = reactive(False)
 
     def __init__(self, config: AppConfig, db: Database) -> None:
         super().__init__()
@@ -443,6 +465,9 @@ class CliqTerminalApp(App[None]):
         self.client: ZohoCliqClient | None = None
         self.sync_engine: SyncEngine | None = None
         self.reply_target: str | None = None
+        self.history_loading_for: set[str] = set()
+        self.history_exhausted_for: set[str] = set()
+        self.pending_selected_message_id: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -470,12 +495,14 @@ class CliqTerminalApp(App[None]):
                 Vertical(
                     Static("Conversations", id="left_header", classes="panel_title"),
                     Static("DMs, group chats, and channels", classes="panel_hint"),
+                    Static("Refreshing conversations...", id="conversation_loading", classes="loading_indicator hidden"),
                     ConversationList(id="conversations"),
                     id="left",
                 ),
                 Vertical(
                     Static("Messages", id="right_header", classes="panel_title"),
                     Static("History, replies, and reactions", classes="panel_hint"),
+                    Static("Refreshing messages...", id="message_loading", classes="loading_indicator hidden"),
                     MessageList(id="messages"),
                     Input(placeholder="Type a message and press Enter", id="composer"),
                     id="right",
@@ -498,6 +525,14 @@ class CliqTerminalApp(App[None]):
     def watch_theme(self, theme: str) -> None:
         if theme in self.available_themes:
             self.db.set_sync_value(THEME_PREFERENCE_KEY, theme)
+
+    def watch_is_refreshing(self, is_refreshing: bool) -> None:
+        self._set_indicator_visibility("#conversation_loading", is_refreshing)
+        if not self.is_history_loading:
+            self._set_indicator_visibility("#message_loading", is_refreshing)
+
+    def watch_is_history_loading(self, is_history_loading: bool) -> None:
+        self._set_indicator_visibility("#message_loading", is_history_loading or self.is_refreshing)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         auth_only_actions = {"start_auth", "copy_auth_url"}
@@ -682,6 +717,9 @@ class CliqTerminalApp(App[None]):
         self.client = None
         self.sync_engine = None
         self.reply_target = None
+        self.history_loading_for.clear()
+        self.history_exhausted_for.clear()
+        self.pending_selected_message_id = None
         self.selected_conversation_id = None
         self.selected_message_id = None
         self.query_one("#conversations", ConversationList).set_items([])
@@ -748,8 +786,12 @@ class CliqTerminalApp(App[None]):
     def action_refresh(self) -> None:
         if not self.sync_engine:
             return
-        result = self.sync_engine.sync_once()
-        self.call_from_thread(self._apply_sync_result, result)
+        self._schedule_refreshing(True)
+        try:
+            result = self.sync_engine.sync_once()
+            self.call_from_thread(self._apply_sync_result, result)
+        finally:
+            self._schedule_refreshing(False)
 
     def _apply_sync_result(self, result) -> None:
         if self.app_mode != "main":
@@ -780,10 +822,20 @@ class CliqTerminalApp(App[None]):
     def handle_message_selected(self, event: MessageSelected) -> None:
         if self.app_mode != "main":
             return
+        if self.pending_selected_message_id and event.message_id != self.pending_selected_message_id:
+            return
+        if self.pending_selected_message_id == event.message_id:
+            self.pending_selected_message_id = None
         self.selected_message_id = event.message_id
         conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
         if conversation:
             self._set_status(f"Viewing {conversation.title} | message {event.message_id}")
+
+    @on(OlderHistoryRequested)
+    def handle_older_history_requested(self, _: OlderHistoryRequested) -> None:
+        if self.app_mode != "main" or not self.selected_conversation_id:
+            return
+        self.load_older_history(self.selected_conversation_id)
 
     @on(Input.Submitted, "#composer")
     def send_message(self, event: Input.Submitted) -> None:
@@ -830,11 +882,15 @@ class CliqTerminalApp(App[None]):
         if not self.selected_conversation_id:
             return
         self.db.clear_unread_count(self.selected_conversation_id)
+        requested_selected_message_id = self.selected_message_id
         messages = self.db.list_messages(self.selected_conversation_id, limit=100)
         self.query_one("#messages", MessageList).set_items(
             messages,
-            selected_message_id=self.selected_message_id,
+            selected_message_id=requested_selected_message_id,
         )
+        if requested_selected_message_id:
+            self.pending_selected_message_id = requested_selected_message_id
+            self.call_after_refresh(self._stabilize_message_selection, requested_selected_message_id)
         self.query_one("#conversations", ConversationList).set_items(self.db.list_conversations())
         if messages and self.selected_message_id is None:
             self.selected_message_id = messages[-1].message_id
@@ -843,7 +899,126 @@ class CliqTerminalApp(App[None]):
             self._set_status(f"Viewing {conversation.title}")
 
     def _set_status(self, text: str) -> None:
-        self.query_one("#status", Static).update(text)
+        try:
+            self.query_one("#status", Static).update(text)
+        except NoMatches:
+            return
+
+    @work(exclusive=False, thread=True)
+    def load_older_history(self, conversation_id: str) -> None:
+        self._schedule_history_loading(True)
+        self._load_older_history_now(conversation_id)
+
+    def _load_older_history_now(self, conversation_id: str) -> None:
+        self._schedule_history_loading(True)
+        if not self.client or conversation_id in self.history_loading_for:
+            self._schedule_history_loading(False)
+            return
+        if conversation_id in self.history_exhausted_for:
+            self._schedule_status_update("No older messages available")
+            self._schedule_history_loading(False)
+            return
+
+        conversation = self.db.get_conversation(conversation_id)
+        if not conversation:
+            self._schedule_history_loading(False)
+            return
+        existing_messages = self.db.list_messages(conversation_id, limit=100)
+        if not existing_messages:
+            self._schedule_status_update("No cached messages available yet")
+            self._schedule_history_loading(False)
+            return
+
+        oldest_message = existing_messages[0]
+        older_history_cursor = self._message_history_cursor(oldest_message)
+        if not older_history_cursor:
+            self._schedule_status_update("Unable to determine an older-history cursor for this message")
+            self._schedule_history_loading(False)
+            return
+        self.history_loading_for.add(conversation_id)
+        try:
+            older_messages = self.client.get_messages(
+                conversation.chat_id,
+                limit=50,
+                before=older_history_cursor,
+            )
+            inserted_count = 0
+            for message in older_messages:
+                message.conversation_id = conversation_id
+                if conversation.channel_unique_name:
+                    message.raw_payload.setdefault("channel_unique_name", conversation.channel_unique_name)
+                if self.db.upsert_message(message):
+                    inserted_count += 1
+            if not older_messages or inserted_count == 0:
+                self.history_exhausted_for.add(conversation_id)
+                self._on_ui_thread(self._render_history_page_result, conversation_id, oldest_message.message_id)
+                self._schedule_status_update("No older messages available")
+                return
+            self._on_ui_thread(self._render_history_page_result, conversation_id, oldest_message.message_id)
+            self._schedule_status_update(f"Loaded {inserted_count} older messages")
+        except Exception as exc:  # noqa: BLE001 - keep history paging resilient
+            self._schedule_status_update(f"Failed to load older messages: {exc}")
+        finally:
+            self.history_loading_for.discard(conversation_id)
+            self._schedule_history_loading(False)
+
+    def _render_history_page_result(self, conversation_id: str, selected_message_id: str) -> None:
+        if self.selected_conversation_id != conversation_id:
+            return
+        self.pending_selected_message_id = selected_message_id
+        self.selected_message_id = selected_message_id
+        self.render_selected_conversation()
+        self.call_after_refresh(self._stabilize_message_selection, selected_message_id)
+
+    def _on_ui_thread(self, callback, *args) -> None:
+        if self._thread_id == threading.get_ident():
+            callback(*args)
+            return
+        self.call_from_thread(callback, *args)
+
+    def _schedule_status_update(self, text: str) -> None:
+        self._on_ui_thread(self._queue_status_update, text)
+
+    def _queue_status_update(self, text: str) -> None:
+        self.call_after_refresh(self._set_status, text)
+
+    def _stabilize_message_selection(self, message_id: str) -> None:
+        messages = self.query_one("#messages", MessageList)
+        for index, item in enumerate(messages.query("ListItem")):
+            if item.name == message_id:
+                self.pending_selected_message_id = message_id
+                self.selected_message_id = message_id
+                messages.index = index
+                return
+
+    def _set_indicator_visibility(self, selector: str, visible: bool) -> None:
+        indicator = self.query_one(selector, Static)
+        if visible:
+            indicator.remove_class("hidden")
+        else:
+            indicator.add_class("hidden")
+
+    def _schedule_refreshing(self, is_refreshing: bool) -> None:
+        self._on_ui_thread(self._set_refreshing, is_refreshing)
+
+    def _set_refreshing(self, is_refreshing: bool) -> None:
+        self.is_refreshing = is_refreshing
+
+    def _schedule_history_loading(self, is_history_loading: bool) -> None:
+        self._on_ui_thread(self._set_history_loading, is_history_loading)
+
+    def _set_history_loading(self, is_history_loading: bool) -> None:
+        self.is_history_loading = is_history_loading
+
+    @staticmethod
+    def _message_history_cursor(message: Message) -> str | None:
+        raw_time = message.raw_payload.get("time") if isinstance(message.raw_payload, dict) else None
+        if raw_time is not None and str(raw_time).strip():
+            return str(raw_time)
+        sent_at = str(message.sent_at).strip()
+        if sent_at.isdigit():
+            return sent_at
+        return None
 
 
 def is_valid_reaction_shortcode(value: str) -> bool:
