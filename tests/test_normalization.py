@@ -59,3 +59,34 @@ def test_normalize_message_reads_text_and_reactions() -> None:
     assert message.text == "Hello"
     assert message.reactions[0].emoji == ":thumbsup:"
     assert message.reactions[0].count == 2
+
+
+def test_normalize_message_replaces_mention_placeholders_with_names() -> None:
+    message = normalize_message(
+        "chat-1",
+        {
+            "id": "msg-1",
+            "time": "2026-01-01T00:00:00Z",
+            "sender": {"id": "u1", "name": "Alex"},
+            "content": {"text": "Hello {@user-alpha} and {@user-beta}"},
+            "mentions": [
+                {"user_id": "user-alpha", "name": "User Alpha"},
+                {"user_id": "user-beta", "name": "User Beta"},
+            ],
+        },
+    )
+    assert message.text == "Hello @User Alpha and @User Beta"
+
+
+def test_normalize_message_leaves_unknown_mention_placeholders_unchanged() -> None:
+    message = normalize_message(
+        "chat-1",
+        {
+            "id": "msg-1",
+            "time": "2026-01-01T00:00:00Z",
+            "sender": {"id": "u1", "name": "Alex"},
+            "content": {"text": "Hello {@user-alpha} and {@999999}"},
+            "mentions": [{"user_id": "user-alpha", "name": "User Alpha"}],
+        },
+    )
+    assert message.text == "Hello @User Alpha and {@999999}"

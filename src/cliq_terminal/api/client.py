@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 import json
+import re
 from typing import Any
 
 import httpx
@@ -134,13 +135,14 @@ def normalize_message(chat_id: str, item: dict[str, Any]) -> Message:
     sender = item.get("sender") or {}
     content = item.get("content") or {}
     raw_reactions = item.get("reactions") or []
+    text = _replace_mentions(content.get("text") or item.get("text") or "", item.get("mentions") or [])
     return Message(
         message_id=str(item.get("id") or item.get("message_id") or ""),
         conversation_id=f"chat:{chat_id}",
         sender_id=str(sender.get("id") or item.get("sender_id") or ""),
         sender_name=sender.get("name") or item.get("sender_name") or "Unknown",
         sent_at=str(item.get("time") or item.get("sent_time") or ""),
-        text=content.get("text") or item.get("text") or "",
+        text=text,
         reply_to=item.get("reply_to"),
         reactions=list(_coerce_reactions(raw_reactions)),
         raw_payload=item,
@@ -162,3 +164,20 @@ def _coerce_reactions(items: Iterable[dict[str, Any]]) -> Iterable[ReactionSumma
 def normalize_reactions(payload: dict[str, Any]) -> list[ReactionSummary]:
     items = payload.get("reactions") or payload.get("data") or []
     return list(_coerce_reactions(items))
+
+
+def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]]) -> str:
+    mention_names = {
+        str(mention.get("user_id") or mention.get("id") or ""): mention.get("name") or ""
+        for mention in mentions
+        if (mention.get("user_id") or mention.get("id")) and mention.get("name")
+    }
+    if not mention_names:
+        return text
+
+    def replace(match: re.Match[str]) -> str:
+        user_id = match.group(1)
+        name = mention_names.get(user_id)
+        return f"@{name}" if name else match.group(0)
+
+    return re.sub(r"\{@([^}]+)\}", replace, text)
