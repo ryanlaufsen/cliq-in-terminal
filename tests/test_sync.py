@@ -1,6 +1,7 @@
 from cliq_terminal.models import Conversation, Message, ReactionSummary
 from cliq_terminal.store.db import Database
 from cliq_terminal.sync.engine import SyncEngine, diff_reactions
+from cliq_terminal.api.client import ZohoCliqPartialChannelsError
 
 
 def test_diff_reactions_detects_increment() -> None:
@@ -276,5 +277,51 @@ def test_sync_once_uses_oldest_dm_or_group_timestamp_to_bound_channel_pagination
         assert client.oldest_non_channel_at == "2026-01-01T00:00:00+00:00"
         ids = [conversation.conversation_id for conversation in result.conversations]
         assert ids == ["channel:9", "chat:1"]
+    finally:
+        db.close()
+
+
+class _PartialChannelsThrottleClient:
+    def list_chats(self) -> list[Conversation]:
+        return [
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+                last_message_at="2026-01-01T00:00:00+00:00",
+            )
+        ]
+
+    def list_channels(self, oldest_non_channel_at: str | None = None) -> list[Conversation]:
+        raise ZohoCliqPartialChannelsError(
+            'Cliq API error 429 for GET /channels: {"code":"request_limit_exceeded","message":"You have exceeded the URL throttle limits."}',
+            channels=[
+                Conversation(
+                    conversation_id="channel:9",
+                    source_id="9",
+                    kind="channel",
+                    title="Engineering",
+                    chat_id="chat-9",
+                    channel_unique_name="engineering",
+                    last_message_at="2026-02-01T00:00:00+00:00",
+                )
+            ],
+        )
+
+    def get_messages(self, chat_id: str, limit: int = 50) -> list[Message]:
+        return []
+
+
+def test_sync_once_keeps_partial_channels_visible_when_later_channel_page_is_throttled() -> None:
+    db = Database(":memory:")
+    try:
+        result = SyncEngine(db, _PartialChannelsThrottleClient()).sync_once()
+
+        ids = [conversation.conversation_id for conversation in result.conversations]
+        assert ids == ["channel:9", "chat:1"]
+        assert any("kept 1 channels" in error for error in result.errors)
+        assert db.get_sync_value("channels_backoff_until") != ""
     finally:
         db.close()

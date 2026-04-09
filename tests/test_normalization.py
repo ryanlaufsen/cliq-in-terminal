@@ -106,3 +106,23 @@ def test_normalize_message_replaces_mentions_from_mapping_payloads() -> None:
         },
     )
     assert message.text == "Hello @User Alpha"
+
+
+def test_normalize_file_message_uses_attachment_name_and_comment() -> None:
+    message = normalize_message(
+        "chat-1",
+        {
+            "id": "msg-file",
+            "time": 1735689600000,
+            "type": "file",
+            "sender": {"id": "u1", "name": "Alex"},
+            "mentions": {
+                "user-alpha": {"id": "user-alpha", "name": "User Alpha", "dname": "@User Alpha"},
+            },
+            "content": {
+                "file": {"name": "March 26_ 2026 - Invoice.pdf", "id": "file-1", "type": "application/pdf"},
+                "comment": "Hello {@user-alpha}",
+            },
+        },
+    )
+    assert message.text == "[March 26_ 2026 - Invoice.pdf]\nHello @User Alpha"

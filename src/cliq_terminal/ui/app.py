@@ -2,8 +2,11 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import threading
+import tempfile
+import webbrowser
 
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -272,12 +275,31 @@ class CliqTerminalApp(App[None]):
         border: round #888;
     }
 
+    #attachment_actions {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+
+    #open_attachment {
+        margin: 0 1 0 0;
+    }
+
     #status {
         height: auto;
         min-height: 1;
         margin: 0 2 0 2;
         padding: 0 1;
         border: round #888;
+    }
+
+    #sync_notice {
+        height: auto;
+        min-height: 1;
+        margin: 0 2 0 2;
+        padding: 0 1;
+        border: round #f0c674;
+        background: #2b2112;
+        color: #f6d08d;
     }
 
     #prompt_dialog {
@@ -445,6 +467,7 @@ class CliqTerminalApp(App[None]):
         Binding("R", "reply", "Reply"),
         Binding("+", "react", "Add Reaction"),
         Binding("-", "unreact", "Remove Reaction"),
+        Binding("o", "open_attachment", "Open Attachment"),
         Binding("a", "start_auth", "Authenticate"),
         Binding("y", "copy_auth_url", "Copy Auth URL"),
     ]
@@ -468,6 +491,7 @@ class CliqTerminalApp(App[None]):
         self.history_loading_for: set[str] = set()
         self.history_exhausted_for: set[str] = set()
         self.pending_selected_message_id: str | None = None
+        self.attachment_open_path_by_message_id: dict[str, Path] = {}
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -504,6 +528,11 @@ class CliqTerminalApp(App[None]):
                     Static("History, replies, and reactions", classes="panel_hint"),
                     Static("Refreshing messages...", id="message_loading", classes="loading_indicator hidden"),
                     MessageList(id="messages"),
+                    Horizontal(
+                        Button("Open Attachment", id="open_attachment"),
+                        id="attachment_actions",
+                        classes="hidden",
+                    ),
                     Input(placeholder="Type a message and press Enter", id="composer"),
                     id="right",
                 ),
@@ -511,6 +540,7 @@ class CliqTerminalApp(App[None]):
             ),
             id="main_container",
         )
+        yield Static("", id="sync_notice", classes="hidden")
         yield Static("Ready", id="status")
         yield Footer()
 
@@ -545,6 +575,7 @@ class CliqTerminalApp(App[None]):
             "reply",
             "react",
             "unreact",
+            "open_attachment",
         }
         if self.app_mode == "auth" and action in main_only_actions:
             return False
@@ -720,6 +751,7 @@ class CliqTerminalApp(App[None]):
         self.history_loading_for.clear()
         self.history_exhausted_for.clear()
         self.pending_selected_message_id = None
+        self.attachment_open_path_by_message_id.clear()
         self.selected_conversation_id = None
         self.selected_message_id = None
         self.query_one("#conversations", ConversationList).set_items([])
@@ -762,6 +794,14 @@ class CliqTerminalApp(App[None]):
             return
         self.push_screen(ReactionPickerScreen("Remove reaction", selected=":thumbsup:"), self._remove_reaction)
 
+    def action_open_attachment(self) -> None:
+        if self.app_mode != "main":
+            return
+        if not self.selected_message_id:
+            self._set_status("Select a message first")
+            return
+        self.open_selected_attachment()
+
     def _add_reaction(self, emoji: str | None) -> None:
         if emoji and not is_valid_reaction_shortcode(emoji):
             self._set_status("Select a valid reaction shortcode")
@@ -800,10 +840,13 @@ class CliqTerminalApp(App[None]):
         if not self.selected_conversation_id and result.conversations:
             self.selected_conversation_id = result.conversations[0].conversation_id
             self.render_selected_conversation()
+        else:
+            self._refresh_attachment_actions()
         for event in result.events:
             conversation = self.db.get_conversation(event.conversation_id)
             if conversation:
                 self.notifier.publish(conversation.title, event.summary, event)
+        self._set_sync_notice(self._channel_sync_notice(result.errors))
         status = f"Synced {len(result.conversations)} conversations, {len(result.events)} new events"
         if result.errors:
             backoff_seconds = self.sync_engine.backoff_seconds(self.config.poll_interval_seconds) if self.sync_engine else self.config.poll_interval_seconds
@@ -824,9 +867,10 @@ class CliqTerminalApp(App[None]):
             return
         if self.pending_selected_message_id and event.message_id != self.pending_selected_message_id:
             return
-        if self.pending_selected_message_id == event.message_id:
-            self.pending_selected_message_id = None
         self.selected_message_id = event.message_id
+        if self.pending_selected_message_id == event.message_id:
+            self.call_after_refresh(self._clear_pending_selected_message_id, event.message_id)
+        self._refresh_attachment_actions()
         conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
         if conversation:
             self._set_status(f"Viewing {conversation.title} | message {event.message_id}")
@@ -894,15 +938,32 @@ class CliqTerminalApp(App[None]):
         self.query_one("#conversations", ConversationList).set_items(self.db.list_conversations())
         if messages and self.selected_message_id is None:
             self.selected_message_id = messages[-1].message_id
+        self._refresh_attachment_actions()
         conversation = self.db.get_conversation(self.selected_conversation_id)
         if conversation:
             self._set_status(f"Viewing {conversation.title}")
+
+    @on(Button.Pressed, "#open_attachment")
+    def handle_open_attachment_button(self, _: Button.Pressed) -> None:
+        self.action_open_attachment()
 
     def _set_status(self, text: str) -> None:
         try:
             self.query_one("#status", Static).update(text)
         except NoMatches:
             return
+
+    def _set_sync_notice(self, text: str | None) -> None:
+        try:
+            notice = self.query_one("#sync_notice", Static)
+        except NoMatches:
+            return
+        if text:
+            notice.update(text)
+            notice.remove_class("hidden")
+        else:
+            notice.update("")
+            notice.add_class("hidden")
 
     @work(exclusive=False, thread=True)
     def load_older_history(self, conversation_id: str) -> None:
@@ -991,6 +1052,10 @@ class CliqTerminalApp(App[None]):
                 messages.index = index
                 return
 
+    def _clear_pending_selected_message_id(self, message_id: str) -> None:
+        if self.pending_selected_message_id == message_id:
+            self.pending_selected_message_id = None
+
     def _set_indicator_visibility(self, selector: str, visible: bool) -> None:
         indicator = self.query_one(selector, Static)
         if visible:
@@ -1019,6 +1084,84 @@ class CliqTerminalApp(App[None]):
         if sent_at.isdigit():
             return sent_at
         return None
+
+    @work(exclusive=False, thread=True)
+    def open_selected_attachment(self) -> None:
+        if not self.selected_conversation_id or not self.selected_message_id or not self.client:
+            return
+        message = next(
+            (item for item in self.db.list_messages(self.selected_conversation_id, limit=100) if item.message_id == self.selected_message_id),
+            None,
+        )
+        if not message:
+            self._schedule_status_update("Unable to find the selected message")
+            return
+        attachment = self._message_attachment(message)
+        if not attachment:
+            self._schedule_status_update("Selected message does not include an attachment")
+            return
+        file_id = str(attachment.get("id") or "").strip()
+        file_name = str(attachment.get("name") or "attachment").strip() or "attachment"
+        if not file_id:
+            self._schedule_status_update("Attachment is missing a file identifier")
+            return
+        try:
+            content, _ = self.client.download_file(file_id)
+            target_path = self._write_attachment_temp_file(file_name, content)
+            webbrowser.open(target_path.as_uri())
+            self._schedule_status_update(f"Opened attachment in browser: {file_name}")
+        except Exception as exc:  # noqa: BLE001 - keep attachment open resilient
+            self._schedule_status_update(f"Failed to open attachment: {exc}")
+
+    def _refresh_attachment_actions(self) -> None:
+        actions = self.query_one("#attachment_actions", Horizontal)
+        message = self._selected_message()
+        if message and self._message_attachment(message):
+            actions.remove_class("hidden")
+        else:
+            actions.add_class("hidden")
+
+    def _selected_message(self) -> Message | None:
+        if not self.selected_conversation_id or not self.selected_message_id:
+            return None
+        for message in self.db.list_messages(self.selected_conversation_id, limit=100):
+            if message.message_id == self.selected_message_id:
+                return message
+        return None
+
+    @staticmethod
+    def _message_attachment(message: Message) -> dict[str, object] | None:
+        content = message.raw_payload.get("content") if isinstance(message.raw_payload, dict) else None
+        if not isinstance(content, dict):
+            return None
+        file_info = content.get("file")
+        return file_info if isinstance(file_info, dict) else None
+
+    @staticmethod
+    def _channel_sync_notice(errors: list[str]) -> str | None:
+        for error in errors:
+            text = error.strip()
+            lowered = text.lower()
+            if "channel refresh backoff active" in lowered:
+                return f"Channels unavailable: {text}"
+            if "channels api throttled" in lowered:
+                return f"Channels unavailable: {text}"
+            if "channel fetch failed" in lowered:
+                return f"Channels unavailable: {text}"
+            if "get /channels" in lowered and ("throttl" in lowered or "limit" in lowered or "backoff" in lowered):
+                return f"Channels unavailable: {text}"
+        return None
+
+    def _write_attachment_temp_file(self, file_name: str, content: bytes) -> Path:
+        safe_name = Path(file_name).name or "attachment"
+        suffix = Path(safe_name).suffix
+        stem = Path(safe_name).stem or "attachment"
+        fd, temp_path = tempfile.mkstemp(prefix=f"cliq-{stem}-", suffix=suffix)
+        path = Path(temp_path)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+        self.attachment_open_path_by_message_id[self.selected_message_id or path.name] = path
+        return path
 
 
 def is_valid_reaction_shortcode(value: str) -> bool:

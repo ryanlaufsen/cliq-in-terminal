@@ -266,6 +266,146 @@ def test_app_can_render_cached_conversation_in_main_mode(tmp_path: Path, monkeyp
     asyncio.run(exercise())
 
 
+def test_file_message_renders_attachment_name_and_shows_open_button(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m-file",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="[Invoice.pdf]\nPlease review",
+                        raw_payload={
+                            "id": "m-file",
+                            "time": 1735689600000,
+                            "type": "file",
+                            "content": {
+                                "file": {"name": "Invoice.pdf", "id": "file-1", "type": "application/pdf"},
+                                "comment": "Please review",
+                            },
+                        },
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                message_label = app.query_one("#messages", MessageList).query("Label").last()
+                assert "[Invoice.pdf]" in str(message_label.renderable)
+                assert not app.query_one("#attachment_actions").has_class("hidden")
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_open_attachment_downloads_file_and_opens_browser(tmp_path: Path, monkeypatch) -> None:
+    class _AttachmentClient:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def download_file(self, file_id: str) -> tuple[bytes, str]:
+            self.calls.append(file_id)
+            return b"%PDF-1.7", "application/pdf"
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+            opened: list[str] = []
+            monkeypatch.setattr("cliq_terminal.ui.app.webbrowser.open", opened.append)
+            client = _AttachmentClient()
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m-file",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="[Invoice.pdf]",
+                        raw_payload={
+                            "id": "m-file",
+                            "time": 1735689600000,
+                            "type": "file",
+                            "content": {
+                                "file": {"name": "Invoice.pdf", "id": "file-1", "type": "application/pdf"},
+                            },
+                        },
+                    )
+                )
+
+                app.client = client
+                app.app_mode = "main"
+                app.selected_conversation_id = "chat:1"
+                app.selected_message_id = "m-file"
+                app.render_selected_conversation()
+                await pilot.pause()
+
+                app.open_selected_attachment()
+                await pilot.pause()
+                await pilot.pause()
+
+                assert client.calls == ["file-1"]
+                assert len(opened) == 1
+                assert opened[0].startswith("file:///")
+                assert "Opened attachment in browser: Invoice.pdf" in str(app.query_one("#status").renderable)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_render_selected_conversation_clears_local_unread_count(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")
@@ -422,8 +562,57 @@ def test_apply_sync_result_surfaces_retry_backoff_when_errors_exist(tmp_path: Pa
                 await pilot.pause()
 
                 status = str(app.query_one("#status").renderable)
+                notice = str(app.query_one("#sync_notice").renderable)
                 assert "errors: 1" in status
                 assert "retry in 60s" in status
+                assert "Channels unavailable" in notice
+                assert "channel fetch failed" in notice
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_apply_sync_result_surfaces_channel_throttle_notice(tmp_path: Path, monkeypatch) -> None:
+    class _BackoffEngine:
+        def backoff_seconds(self, base_interval: int) -> int:
+            assert base_interval == 30
+            return 120
+
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                app.sync_engine = _BackoffEngine()
+                app.app_mode = "main"
+                app._update_layout()
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=[],
+                        errors=["Channels API throttled; using cached channels and retry in 120s"],
+                    )
+                )
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                notice = str(app.query_one("#sync_notice").renderable)
+                assert "errors: 1" in status
+                assert "retry in 120s" in status
+                assert "Channels unavailable" in notice
+                assert "throttled" in notice
+                assert not app.query_one("#sync_notice").has_class("hidden")
         finally:
             db.close()
 

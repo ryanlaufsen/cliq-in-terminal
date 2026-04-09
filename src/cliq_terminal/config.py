@@ -9,6 +9,7 @@ DEFAULT_SCOPES = [
     "ZohoCliq.Chats.READ",
     "ZohoCliq.Channels.READ",
     "ZohoCliq.Messages.READ",
+    "ZohoCliq.Attachments.READ",
     "ZohoCliq.messageactions.READ",
     "ZohoCliq.messageactions.CREATE",
     "ZohoCliq.messageactions.DELETE",

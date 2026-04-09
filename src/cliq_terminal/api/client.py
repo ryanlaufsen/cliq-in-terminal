@@ -17,6 +17,12 @@ class ZohoCliqError(RuntimeError):
     pass
 
 
+class ZohoCliqPartialChannelsError(ZohoCliqError):
+    def __init__(self, message: str, *, channels: list[Conversation]) -> None:
+        super().__init__(message)
+        self.channels = channels
+
+
 class ZohoCliqClient:
     def __init__(self, config: AppConfig, token_manager: OAuthTokenManager) -> None:
         self.config = config
@@ -28,6 +34,12 @@ class ZohoCliqClient:
         return {
             "Authorization": f"Zoho-oauthtoken {token}",
             "Content-Type": "application/json",
+        }
+
+    def _auth_headers(self) -> dict[str, str]:
+        token = self.token_manager.get_access_token()
+        return {
+            "Authorization": f"Zoho-oauthtoken {token}",
         }
 
     def _request(self, method: str, path: str, *, params: dict[str, Any] | None = None, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -52,10 +64,15 @@ class ZohoCliqClient:
         channels: list[Conversation] = []
         next_token: str | None = None
         while True:
-            params = {"joined": "true", "limit": 100}
+            params = {"joined": "true", "limit": 100, "order_by": "-last_modified_time"}
             if next_token:
                 params["next_token"] = next_token
-            payload = self._request("GET", "/channels", params=params)
+            try:
+                payload = self._request("GET", "/channels", params=params)
+            except Exception as exc:
+                if channels:
+                    raise ZohoCliqPartialChannelsError(str(exc), channels=list(channels)) from exc
+                raise
             for item in payload.get("channels", []):
                 channels.append(normalize_channel(item))
             next_token = payload.get("next_token")
@@ -93,6 +110,16 @@ class ZohoCliqClient:
 
     def remove_reaction(self, chat_id: str, message_id: str, emoji: str) -> None:
         self._request("DELETE", f"/chats/{chat_id}/messages/{message_id}/reactions", json_body={"emoji_code": emoji})
+
+    def download_file(self, file_id: str) -> tuple[bytes, str]:
+        response = self._client.request(
+            "GET",
+            f"{self.config.api_base}/api/v2/files/{file_id}",
+            headers=self._auth_headers(),
+        )
+        if response.status_code >= 400:
+            raise ZohoCliqError(f"Cliq API error {response.status_code} for GET /files/{file_id}: {response.text}")
+        return response.content, response.headers.get("Content-Type", "application/octet-stream")
 
 
 def normalize_chat(item: dict[str, Any]) -> Conversation:
@@ -136,7 +163,7 @@ def normalize_message(chat_id: str, item: dict[str, Any]) -> Message:
     sender = item.get("sender") or {}
     content = item.get("content") or {}
     raw_reactions = item.get("reactions") or []
-    text = _replace_mentions(content.get("text") or item.get("text") or "", item.get("mentions") or [])
+    text = _message_text(item)
     return Message(
         message_id=str(item.get("id") or item.get("message_id") or ""),
         conversation_id=f"chat:{chat_id}",
@@ -183,6 +210,30 @@ def _replace_mentions(text: str, mentions: Iterable[dict[str, Any]] | dict[str, 
         return f"@{name}" if name else match.group(0)
 
     return re.sub(r"\{@([^}]+)\}", replace, text)
+
+
+def _message_text(item: dict[str, Any]) -> str:
+    content = item.get("content") or {}
+    mentions = item.get("mentions") or []
+    explicit_text = content.get("text") or item.get("text") or ""
+    if explicit_text:
+        return _replace_mentions(explicit_text, mentions)
+
+    attachment_label = _attachment_label(content)
+    attachment_comment = content.get("comment") or item.get("comment") or ""
+    if attachment_label and attachment_comment:
+        return f"{attachment_label}\n{_replace_mentions(attachment_comment, mentions)}"
+    if attachment_label:
+        return attachment_label
+    if attachment_comment:
+        return _replace_mentions(attachment_comment, mentions)
+    return ""
+
+
+def _attachment_label(content: dict[str, Any]) -> str:
+    file_info = content.get("file") or {}
+    name = str(file_info.get("name") or "").strip()
+    return f"[{name}]" if name else ""
 
 
 def _should_stop_channel_pagination(channels: list[Conversation], oldest_non_channel_at: str | None) -> bool:

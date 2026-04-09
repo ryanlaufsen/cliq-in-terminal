@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from cliq_terminal.api.client import ZohoCliqClient
+from cliq_terminal.api.client import ZohoCliqClient, ZohoCliqPartialChannelsError
 from cliq_terminal.models import Conversation, ReactionSummary, SyncEvent
 from cliq_terminal.store.db import Database
 
@@ -47,6 +47,19 @@ class SyncEngine:
                 conversations.extend(self.client.list_channels(self._oldest_last_message_at(chats)))
                 self.channel_failure_count = 0
                 self.db.set_sync_value("channels_backoff_until", "")
+            except ZohoCliqPartialChannelsError as exc:
+                conversations.extend(exc.channels)
+                self.failure_count += 1
+                if self._is_channel_throttle_error(exc):
+                    self.channel_failure_count += 1
+                    backoff_seconds = self._channel_backoff_seconds()
+                    backoff_until = datetime.now(timezone.utc) + timedelta(seconds=backoff_seconds)
+                    self.db.set_sync_value("channels_backoff_until", backoff_until.isoformat())
+                    errors.append(
+                        f"Channels API throttled after partial load; kept {len(exc.channels)} channels and retry in {backoff_seconds}s"
+                    )
+                else:
+                    errors.append(f"Channels API partially loaded; kept {len(exc.channels)} channels: {exc}")
             except Exception as exc:  # noqa: BLE001 - keep UI resilient
                 self.failure_count += 1
                 if self._is_channel_throttle_error(exc):
