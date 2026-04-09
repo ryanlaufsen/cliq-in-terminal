@@ -104,6 +104,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Followed up on a second muted-list modal bug report after the first keybinding fix: modal-open state still allowed background main-screen callbacks like `MessageSelected` and attachment-action refreshes to reach widgets that don't exist on the modal screen, so the real fix was to harden the shared main-screen interaction guard rather than only blocking a few shortcuts.
+- Expanded the modal safety fix by routing focus actions, conversation/message selection handlers, and attachment-action refreshes through a shared `main_interaction_available` guard, then added UI regressions for `c`/`v`/`m` while the muted modal is open and for stray `MessageSelected` events during the modal.
+- Revalidated the broader modal-safety fix with the focused UI suite and then the full regression suite, ending at `86` passing tests.
 - Started a small UI follow-up on the muted-conversation picker: the direct `u` unhide shortcut exists, but the modal itself does not currently tell the operator that `u` or Enter will unhide the selected conversation.
 - Updated the muted-conversation modal to show an explicit in-UI hint that `u` or Enter will unhide the selected conversation, and added a UI regression so that shortcut guidance stays visible.
 - Followed up on a modal key-routing bug after the new muted-conversation picker landed: app-level main-mode shortcuts were still firing while the muted-list modal was on top, which let lowercase `m` try to focus the hidden composer and crash with `NoMatches`.
