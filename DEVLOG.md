@@ -104,6 +104,7 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Started a Ralph-loop investigation on chat mute detection beyond the current channel-only path: the official docs document `POST /chats/{chat_id}/mute` and `/unmute`, but the official chat-list sample shape and the live `/chats`, `/chats/{chat_id}`, and `/chats/{chat_id}/members` reads I probed on this tenant still do not expose any mute-state field, so the next practical step is a persisted local mute override fallback for chats while preserving the existing official channel mute detection.
 - Started a Ralph-loop follow-up to the mute work: keep muted conversations cached for reversible local state, but hide them from the visible conversation list and fall back selection cleanly if the currently selected row becomes hidden.
 - Completed the muted-conversation UI follow-up by filtering currently muted conversations out of the visible list while leaving them cached locally, and by falling back to the first visible conversation if the previously selected row becomes hidden after a refresh.
 - Added UI regression coverage proving muted conversations stay out of the visible list and that selection/message rendering fall back cleanly to the first visible conversation, then revalidated the focused UI+sync suites before the full run.
