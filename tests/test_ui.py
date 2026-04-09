@@ -16,6 +16,7 @@ import cliq_terminal.ui.retry_countdown as retry_countdown
 from cliq_terminal.ui.app import CliqTerminalApp
 from cliq_terminal.ui.app import ConversationSelected
 from cliq_terminal.ui.app import ConversationList, MessageList
+from cliq_terminal.ui.app import format_message_body_for_list
 from cliq_terminal.ui.app import format_message_timestamp
 from cliq_terminal.ui.app import MessageSelected
 from cliq_terminal.ui.app import REACTION_SHORTCODES, ReactionPickerScreen
@@ -341,6 +342,26 @@ def test_message_timestamp_formats_in_local_time() -> None:
         "1735689600000",
         local_tz=timezone(timedelta(hours=-5)),
     ) == "2024-12-31 19:00"
+
+
+def test_attachment_message_body_is_compacted_for_list_display() -> None:
+    message = Message(
+        message_id="m1",
+        conversation_id="chat:1",
+        sender_id="u1",
+        sender_name="Jane",
+        sent_at="1735689600000",
+        text="[image.png]\nyes also to campuship",
+        raw_payload={
+            "time": 1735689600000,
+            "type": "file",
+            "content": {
+                "file": {"name": "image.png", "id": "file-1", "type": "image/png"},
+                "comment": "yes also to campuship",
+            },
+        },
+    )
+    assert format_message_body_for_list(message) == "[image.png] yes also to campuship"
 
 
 def test_cached_attachment_message_with_text_renders_attachment_label(tmp_path: Path, monkeypatch) -> None:

@@ -71,6 +71,17 @@ def format_message_timestamp(value: object, *, local_tz: tzinfo | None = None) -
     return parsed.astimezone(local_tz).strftime("%Y-%m-%d %H:%M")
 
 
+def format_message_body_for_list(message: Message) -> str:
+    text = message.text.strip()
+    if not text:
+        return ""
+    content = message.raw_payload.get("content") if isinstance(message.raw_payload, dict) else None
+    has_attachment = isinstance(content, dict) and isinstance(content.get("file"), dict)
+    if has_attachment:
+        return " ".join(part.strip() for part in text.splitlines() if part.strip())
+    return text
+
+
 class PromptScreen(ModalScreen[str | None]):
     BINDINGS = [
         Binding("escape", "cancel", "Cancel"),
@@ -212,7 +223,8 @@ class MessageList(ListView):
             reactions = " ".join(f"{item.emoji} x{item.count}" for item in message.reactions)
             reply_tag = f" (reply to {message.reply_to})" if message.reply_to else ""
             timestamp_text = format_message_timestamp(message.raw_payload.get("time") or message.sent_at)
-            text = f"[{timestamp_text}] {message.sender_name}{reply_tag}: {message.text}"
+            body_text = format_message_body_for_list(message)
+            text = f"[{timestamp_text}] {message.sender_name}{reply_tag}: {body_text}"
             if reactions:
                 text += f" [{reactions}]"
             self.append(
