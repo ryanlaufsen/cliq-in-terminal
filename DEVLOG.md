@@ -11,6 +11,7 @@
 - Chats, channels, and message-history payload shapes have now been sampled against a live Zoho tenant from this machine.
 - The saved token now includes `ZohoCliq.messageactions.*` scopes, and live chat reaction reads plus shortcode-based add/remove calls have been revalidated against the tenant.
 - Channel-side live reaction verification is still pending because the tenant is currently returning repeated `429 request_limit_exceeded` responses on `/channels`.
+- Reaction entry now uses a constrained in-app shortcode picker instead of free-form text, which blocks invalid reaction formats before they hit the API.
 
 ## Next steps
 - [x] Install Python 3.12 on this machine and run the local test suite.
@@ -101,6 +102,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed `TODO.md` small fix 4 by replacing free-form reaction entry with a curated shortcode picker and validation guard, so invalid reaction formats are rejected in the UI before the Zoho API call.
+- Added UI regression coverage for the curated reaction picker options and for rejecting invalid reaction values before any API request is attempted.
+- Revalidated the suite after the reaction-picker change: focused UI/layout checks passed first, then the full suite passed with `32` tests.
+- Red-phase test run for `TODO.md` small fix 4 failed during collection as expected because the UI module still exposes only the free-form `PromptScreen` path and has no curated reaction-picker surface yet.
 - Started the Ralph loop for `TODO.md` small fix 4: replace free-form reaction entry with a constrained shortcode picker so invalid reaction formats are blocked in the UI before they hit the Zoho API.
 - Hardened part of the sync/UI flow by tracking local unread counts for newly synced inbound messages after the first sync, clearing unread state when a conversation is opened, and surfacing sync failure/backoff status in the main status line.
 - Added regression coverage for local unread tracking, unread clearing on conversation view, and status text that includes retry backoff after sync errors.
