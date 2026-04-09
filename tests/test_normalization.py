@@ -126,3 +126,20 @@ def test_normalize_file_message_uses_attachment_name_and_comment() -> None:
         },
     )
     assert message.text == "[March 26_ 2026 - Invoice.pdf]\nHello @User Alpha"
+
+
+def test_normalize_file_message_with_explicit_text_keeps_attachment_name() -> None:
+    message = normalize_message(
+        "chat-1",
+        {
+            "id": "msg-file",
+            "time": 1735689600000,
+            "type": "file",
+            "sender": {"id": "u1", "name": "Alex"},
+            "content": {
+                "file": {"name": "diagram.png", "id": "file-1", "type": "image/png"},
+                "text": "Please review the annotated image",
+            },
+        },
+    )
+    assert message.text == "[diagram.png]\nPlease review the annotated image"

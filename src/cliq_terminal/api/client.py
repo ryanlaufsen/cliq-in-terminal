@@ -216,18 +216,16 @@ def message_text_from_payload(item: dict[str, Any]) -> str:
     content = item.get("content") or {}
     mentions = item.get("mentions") or []
     explicit_text = content.get("text") or item.get("text") or ""
-    if explicit_text:
-        return _replace_mentions(explicit_text, mentions)
-
     attachment_label = _attachment_label(content)
     attachment_comment = content.get("comment") or item.get("comment") or ""
-    if attachment_label and attachment_comment:
-        return f"{attachment_label}\n{_replace_mentions(attachment_comment, mentions)}"
+    parts: list[str] = []
     if attachment_label:
-        return attachment_label
-    if attachment_comment:
-        return _replace_mentions(attachment_comment, mentions)
-    return ""
+        parts.append(attachment_label)
+    if explicit_text:
+        parts.append(_replace_mentions(explicit_text, mentions))
+    elif attachment_comment:
+        parts.append(_replace_mentions(attachment_comment, mentions))
+    return "\n".join(part for part in parts if part)
 
 
 def _attachment_label(content: dict[str, Any]) -> str:

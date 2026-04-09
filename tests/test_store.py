@@ -76,6 +76,44 @@ def test_conversation_upsert_updates_kind_and_chat_id() -> None:
         db.close()
 
 
+def test_attachment_rows_prefer_payload_display_text_on_read() -> None:
+    db = Database(":memory:")
+    try:
+        db.upsert_conversation(
+            Conversation(
+                conversation_id="chat:1",
+                source_id="1",
+                kind="dm",
+                title="Alex",
+                chat_id="1",
+                raw_json="{}",
+            )
+        )
+        db.conn.execute(
+            """
+            INSERT INTO messages (message_id, conversation_id, sender_id, sender_name, sent_at, text, reply_to, is_outbound, raw_payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "m-file",
+                "chat:1",
+                "u1",
+                "Alex",
+                "1735689600000",
+                "Please review the annotated image",
+                None,
+                0,
+                '{"id":"m-file","time":1735689600000,"type":"file","content":{"file":{"name":"diagram.png","id":"file-1","type":"image/png"},"text":"Please review the annotated image"}}',
+            ),
+        )
+        db.conn.commit()
+
+        stored = db.list_messages("chat:1")
+        assert stored[0].text == "[diagram.png]\nPlease review the annotated image"
+    finally:
+        db.close()
+
+
 def test_notification_manager_dedupes_repeated_events(monkeypatch) -> None:
     db = Database(":memory:")
     sent: list[tuple[str, str]] = []

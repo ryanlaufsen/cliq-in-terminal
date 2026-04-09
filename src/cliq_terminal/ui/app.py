@@ -1,7 +1,7 @@
 ﻿from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 import os
 from pathlib import Path
 import threading
@@ -42,6 +42,33 @@ REACTION_SHORTCODES: tuple[tuple[str, str], ...] = (
     (":eyes:", ":eyes:"),
     (":fire:", ":fire:"),
 )
+
+
+def _parse_message_timestamp(value: object) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value) / 1000, tz=timezone.utc)
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return datetime.fromtimestamp(int(text) / 1000, tz=timezone.utc)
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def format_message_timestamp(value: object, *, local_tz: tzinfo | None = None) -> str:
+    parsed = _parse_message_timestamp(value)
+    if parsed is None:
+        return str(value).strip()
+    return parsed.astimezone(local_tz).strftime("%Y-%m-%d %H:%M")
 
 
 class PromptScreen(ModalScreen[str | None]):
@@ -184,7 +211,8 @@ class MessageList(ListView):
         for index, message in enumerate(messages):
             reactions = " ".join(f"{item.emoji} x{item.count}" for item in message.reactions)
             reply_tag = f" (reply to {message.reply_to})" if message.reply_to else ""
-            text = f"[{message.sent_at}] {message.sender_name}{reply_tag}: {message.text}"
+            timestamp_text = format_message_timestamp(message.raw_payload.get("time") or message.sent_at)
+            text = f"[{timestamp_text}] {message.sender_name}{reply_tag}: {message.text}"
             if reactions:
                 text += f" [{reactions}]"
             self.append(
@@ -919,7 +947,12 @@ class CliqTerminalApp(App[None]):
         self._refresh_attachment_actions()
         conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
         if conversation:
-            self._set_status(f"Viewing {conversation.title} | message {event.message_id}")
+            selected_message = self._selected_message()
+            if selected_message:
+                timestamp_text = format_message_timestamp(selected_message.raw_payload.get("time") or selected_message.sent_at)
+                self._set_status(f"Viewing {conversation.title} | {timestamp_text}")
+            else:
+                self._set_status(f"Viewing {conversation.title}")
 
     @on(OlderHistoryRequested)
     def handle_older_history_requested(self, _: OlderHistoryRequested) -> None:

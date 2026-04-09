@@ -16,6 +16,8 @@ import cliq_terminal.ui.retry_countdown as retry_countdown
 from cliq_terminal.ui.app import CliqTerminalApp
 from cliq_terminal.ui.app import ConversationSelected
 from cliq_terminal.ui.app import ConversationList, MessageList
+from cliq_terminal.ui.app import format_message_timestamp
+from cliq_terminal.ui.app import MessageSelected
 from cliq_terminal.ui.app import REACTION_SHORTCODES, ReactionPickerScreen
 
 
@@ -328,6 +330,143 @@ def test_file_message_renders_attachment_name_and_shows_open_button(tmp_path: Pa
                 message_label = app.query_one("#messages", MessageList).query("Label").last()
                 assert "[Invoice.pdf]" in str(message_label.renderable)
                 assert not app.query_one("#attachment_actions").has_class("hidden")
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_message_timestamp_formats_in_local_time() -> None:
+    assert format_message_timestamp(
+        "1735689600000",
+        local_tz=timezone(timedelta(hours=-5)),
+    ) == "2024-12-31 19:00"
+
+
+def test_cached_attachment_message_with_text_renders_attachment_label(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.conn.execute(
+                    """
+                    INSERT INTO messages (message_id, conversation_id, sender_id, sender_name, sent_at, text, reply_to, is_outbound, raw_payload)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "m-file",
+                        "chat:1",
+                        "u1",
+                        "Alex",
+                        "1735689600000",
+                        "Please review the annotated image",
+                        None,
+                        0,
+                        json.dumps(
+                            {
+                                "id": "m-file",
+                                "time": 1735689600000,
+                                "type": "file",
+                                "content": {
+                                    "file": {"name": "diagram.png", "id": "file-1", "type": "image/png"},
+                                    "text": "Please review the annotated image",
+                                },
+                            }
+                        ),
+                    ),
+                )
+                db.conn.commit()
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                await pilot.pause()
+
+                message_label = app.query_one("#messages", MessageList).query("Label").last()
+                assert "[diagram.png]" in str(message_label.renderable)
+                assert "Please review the annotated image" in str(message_label.renderable)
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_selected_message_status_shows_timestamp_not_message_id(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="1735689600000",
+                        text="Hello",
+                        raw_payload={"time": 1735689600000},
+                    )
+                )
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+                app.handle_message_selected(MessageSelected("m1"))
+                await pilot.pause()
+
+                status = str(app.query_one("#status").renderable)
+                assert "message m1" not in status
+                assert "Viewing Alex | " in status
         finally:
             db.close()
 

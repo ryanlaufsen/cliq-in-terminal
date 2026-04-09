@@ -213,6 +213,7 @@ class Database:
             record = dict(row)
             reactions = reaction_rows_by_message[record["message_id"]]
             raw_payload = json.loads(record["raw_payload"])
+            display_text = _message_display_text(record["text"], raw_payload)
             messages.append(
                 Message(
                     message_id=record["message_id"],
@@ -220,7 +221,7 @@ class Database:
                     sender_id=record["sender_id"],
                     sender_name=record["sender_name"],
                     sent_at=record["sent_at"],
-                    text=record["text"] or message_text_from_payload(raw_payload),
+                    text=display_text,
                     reply_to=record["reply_to"],
                     is_outbound=bool(record["is_outbound"]),
                     reactions=[
@@ -268,3 +269,11 @@ class Database:
     @staticmethod
     def notification_key(event: SyncEvent) -> str:
         return f"{event.event_type}:{event.conversation_id}:{event.message_id}:{event.summary}"
+
+
+def _message_display_text(stored_text: str, raw_payload: dict[str, object]) -> str:
+    payload_text = message_text_from_payload(raw_payload)
+    content = raw_payload.get("content")
+    if isinstance(content, dict) and isinstance(content.get("file"), dict):
+        return payload_text or stored_text
+    return stored_text or payload_text
