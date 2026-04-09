@@ -148,6 +148,7 @@ class ReactionPickerScreen(ModalScreen[str | None]):
 
 class MutedConversationScreen(ModalScreen[str | None]):
     BINDINGS = [
+        Binding("u", "submit", "Unhide"),
         Binding("escape", "cancel", "Cancel"),
         Binding("enter", "submit", "Unhide"),
     ]
@@ -272,7 +273,7 @@ class MessageList(ListView):
                 text += f" [{reactions}]"
             self.append(
                 ListItem(
-                    Label(text, classes="message_label"),
+                    Label(text, classes="message_label", markup=False),
                     name=message.message_id,
                 )
             )
@@ -695,6 +696,8 @@ class CliqTerminalApp(App[None]):
             "mute_conversation_locally",
             "manage_muted_conversations",
         }
+        if isinstance(self.screen, ModalScreen) and action in main_only_actions:
+            return False
         if self.app_mode == "auth" and action in main_only_actions:
             return False
         if self.app_mode == "main" and action in auth_only_actions:

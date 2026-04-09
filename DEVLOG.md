@@ -214,3 +214,6 @@
 - Replaced the message pane with an explicitly selectable list and added a `v` shortcut to focus it.
 - Wired message highlight events into reply targeting so replies and reactions operate on the selected message instead of the last rendered one.
 - Revalidated the suite after the latest UI changes: `17` tests passing.
+- Started a Ralph-loop follow-up for a live attachment-row rendering regression after a screenshot showed `Open Attachment` still present while the `[filename.ext]` prefix itself disappeared from the message pane.
+- Fixed the root cause by disabling Textual markup parsing on message-row `Label` widgets, so literal attachment labels like `[image.png]` now render as text instead of being swallowed as markup tags.
+- Added a focused UI regression that asserts attachment-backed message labels render with `markup=False`, then revalidated `tests/test_ui.py`, the normalization/store support checks, and the full suite, ending at `82` passing tests.

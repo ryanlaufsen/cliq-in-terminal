@@ -19,6 +19,7 @@ from cliq_terminal.ui.app import ConversationList, MessageList
 from cliq_terminal.ui.app import format_message_body_for_list
 from cliq_terminal.ui.app import format_message_timestamp
 from cliq_terminal.ui.app import MessageSelected
+from cliq_terminal.ui.app import MutedConversationScreen
 from cliq_terminal.ui.app import REACTION_SHORTCODES, ReactionPickerScreen
 
 
@@ -606,6 +607,119 @@ def test_manage_muted_conversations_can_unhide_local_muted_chat(tmp_path: Path, 
     asyncio.run(exercise())
 
 
+def test_main_focus_shortcuts_are_disabled_while_muted_list_modal_is_open(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+                modal = app.screen
+                assert isinstance(modal, MutedConversationScreen)
+
+                await pilot.press("m")
+                await pilot.pause()
+
+                assert app.screen is modal
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_muted_list_modal_supports_u_shortcut_to_unhide_selected_conversation(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.upsert_message(
+                    Message(
+                        message_id="m1",
+                        conversation_id="chat:1",
+                        sender_id="u1",
+                        sender_name="Alex",
+                        sent_at="2026-01-01T00:00:00Z",
+                        text="Visible",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+                await pilot.press("u")
+                await pilot.pause()
+                await pilot.pause()
+
+                items = list(app.query_one("#conversations", ConversationList).query("ListItem"))
+                assert [item.name for item in items] == ["chat:1"]
+                assert app.selected_conversation_id == "chat:1"
+                assert db.get_local_muted_conversation_ids() == set()
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_message_timestamp_formats_in_local_time() -> None:
     assert format_message_timestamp(
         "1735689600000",
@@ -828,6 +942,7 @@ def test_cached_legacy_file_message_with_blank_text_renders_attachment_label(tmp
                 await pilot.pause()
 
                 message_label = app.query_one("#messages", MessageList).query("Label").last()
+                assert message_label.markup is False
                 assert "[legacy-image.png]" in str(message_label.renderable)
                 assert "cached comment" in str(message_label.renderable)
         finally:
