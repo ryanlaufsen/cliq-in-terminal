@@ -13,6 +13,7 @@
 - Channel-side live reaction verification is still pending because the tenant is currently returning repeated `429 request_limit_exceeded` responses on `/channels`.
 - Reaction entry now uses a constrained in-app shortcode picker instead of free-form text, which blocks invalid reaction formats before they hit the API.
 - Message normalization now resolves known `{@user_id}` mention placeholders into `@Display Name` text when the Zoho payload includes a matching mention entry.
+- The footer command surface is now mode-aware: auth-only actions disappear after login, while `Log Out` is shown as a main-mode command instead.
 
 ## Next steps
 - [x] Install Python 3.12 on this machine and run the local test suite.
@@ -103,6 +104,11 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed `TODO.md` small fixes 8 and 9 by making the footer command surface mode-aware: `Log Out` is now the main-mode auth command, while `Authenticate` and `Copy Auth URL` are hidden after successful login.
+- Extended mention normalization to support the mapping-shaped `mentions` payload stored in real cached Zoho messages, which let the local database refresh rewrite older `{@user_id}` rows into readable `@Name` text as well.
+- Added UI regression coverage for auth-vs-main footer commands and updated the compact auth-layout check to assert visible auth controls by DOM region instead of brittle screenshot text.
+- Revalidated the suite after the footer/mention-shape pass: focused UI and normalization checks passed first, then the full suite passed with `39` tests.
+- The first broader UI regression pass after the footer command-surface cleanup exposed a stale compact-layout assertion: that screenshot fixture boots auth mode, so it should verify auth landmarks rather than the main conversation/messages headers.
 - Completed `TODO.md` small fix 7 by resolving known `mentions` payload entries during message normalization, so `{@user_id}` placeholders now render as readable `@Name` text instead of leaking raw IDs into the UI.
 - Added normalization regression coverage for both mention replacement and the safe fallback case where unknown placeholders stay unchanged.
 - Revalidated the suite after the mention-normalization change: focused data-contract tests passed first, then the full suite passed with `36` tests.
