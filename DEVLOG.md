@@ -102,6 +102,10 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Hardened the channel-list sync path so repeated `/channels` throttles now create a channel-specific retry window, reuse cached channel conversations during backoff, and stop hammering the endpoint on every sync.
+- Added sync regression coverage proving cached channels stay visible during channel-list throttling and that the sync engine skips `/channels` while the channel backoff window is still active.
+- Revalidated the suite after the channel-backoff pass: focused sync/UI checks passed first, then the full suite passed with `34` tests.
+- Red-phase tests for `TODO.md` small fix 6 are now proving the real missing behavior: throttled `/channels` failures still don’t create a retry window, and sync keeps calling the channel list endpoint even when a backoff marker is already present.
 - Started the Ralph loop for `TODO.md` small fix 6: channels still are not appearing for this tenant, and live investigation confirms the current blocker is repeated `429 request_limit_exceeded` responses from `/channels`, so the next safe fix is to add channel-list backoff/caching behavior instead of hammering the endpoint every sync.
 - Completed `TODO.md` small fix 4 by replacing free-form reaction entry with a curated shortcode picker and validation guard, so invalid reaction formats are rejected in the UI before the Zoho API call.
 - Added UI regression coverage for the curated reaction picker options and for rejecting invalid reaction values before any API request is attempted.
