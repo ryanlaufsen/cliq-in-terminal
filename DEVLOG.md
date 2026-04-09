@@ -101,6 +101,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Hardened part of the sync/UI flow by tracking local unread counts for newly synced inbound messages after the first sync, clearing unread state when a conversation is opened, and surfacing sync failure/backoff status in the main status line.
+- Added regression coverage for local unread tracking, unread clearing on conversation view, and status text that includes retry backoff after sync errors.
+- Revalidated the suite after the unread/backoff pass: focused sync and UI checks passed first, then the full suite passed with `30` tests.
 - Rechecked the live reaction-verification item with the current saved token bundle and confirmed the tenant now has `ZohoCliq.messageactions.READ|CREATE|DELETE` scopes.
 - Verified live chat reaction reads against the tenant and confirmed temporary reaction add/remove succeeds with Zoho shortcode payloads such as `:thumbsup:`; both raw Unicode attempts tried during probing returned `400 operation_failed`.
 - Channel-side live reaction verification is still blocked for now because repeated `/channels` requests are returning `429 request_limit_exceeded`, and there are currently no cached channel conversations available locally to probe around that throttle.
