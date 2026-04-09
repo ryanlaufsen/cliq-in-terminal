@@ -12,8 +12,13 @@ The following things need to be fixed when you (the agent) find the time to slot
 7. Done: users mentioned with "@" now render in the message as `@FirstName` when the payload includes a matching mention record
 8. Done: move "Log Out" into the command panel
 9. Done: "Authenticate" and "Copy Auth URL" no longer show after successful login
-10. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
-1.  Shift + arrow keys should select multiple messages. Add the option to forward messages when selected.
+10. Done: scrolling up past the last available message now fetches older messages
+11. Done: add a loading indicator in the relevant panel(s) when refreshing or fetching data
+12. Images and files currently render as a blank line. Please render as [{filename}.{extension}] and show buttons and menu options to open them in the browser
+
+### Backlog
+1. Add the ability to enter select mode (i.e., moving around, highlighting with shift, jumping whole words when control is held -- just the standard behaviour in a conventional text editor like Notepad). When in select mode, ctrl+c and ctrl+v should work for copy and pasting.
+2. Shift + arrow keys should select multiple messages. Add the option to forward messages when selected.
 
 ## Breaking changes
 

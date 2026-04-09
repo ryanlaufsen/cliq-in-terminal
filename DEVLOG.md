@@ -104,6 +104,12 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Completed `TODO.md` small fix 11 by adding panel-level loading indicators for conversation refreshes and message-history paging, so the left panel now shows a refresh banner during sync and the right panel shows a refresh/history-loading banner while data is being fetched.
+- Added UI regression coverage for the new loading indicators and tightened message-selection stabilization so the previously selected message survives list rerenders triggered by loading-state updates.
+- Revalidated the suite after the loading-indicator pass: focused UI/layout and data/store/sync groups passed before the final full-suite run.
+- Completed `TODO.md` small fix 10 by adding top-of-history paging in the message pane: pressing further upward at the oldest loaded row now requests older chat history with the existing `before` cursor, prepends those messages into SQLite, and keeps the previously selected oldest row highlighted while the new page renders.
+- Added UI regression coverage for older-history paging, including both the happy path where an older page is prepended and the exhausted-history path that stops re-fetching once Zoho returns no older rows.
+- Revalidated the suite after the history-paging pass: focused UI checks passed first, then the remaining focused regression groups passed before the final full-suite run.
 - Hardened the focus-detection path by treating `TEXTUAL_APP_FOCUS=0` as explicitly unfocused, adding a `ZOHO_CLIQ_FORCE_FOCUS_STATE` override for unreliable terminal hosts, and documenting the fallback caveats in `README.md`.
 - Added regression coverage for explicit unfocused focus-state handling and the new focus-state override behavior.
 - Revalidated the suite after the focus-detector pass: focused store/UI checks passed first, then the full suite passed with `45` tests.
