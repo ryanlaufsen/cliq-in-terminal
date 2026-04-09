@@ -727,6 +727,125 @@ def test_message_selected_events_are_ignored_while_muted_list_modal_is_open(tmp_
     asyncio.run(exercise())
 
 
+def test_loading_indicators_do_not_crash_while_muted_list_modal_is_open(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+                modal = app.screen
+                assert isinstance(modal, MutedConversationScreen)
+
+                app._set_refreshing(True)
+                app._set_history_loading(True)
+                await pilot.pause()
+                assert app.screen is modal
+
+                app._set_refreshing(False)
+                app._set_history_loading(False)
+                await pilot.pause()
+                assert app.screen is modal
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
+def test_apply_sync_result_does_not_crash_with_muted_modal_open(tmp_path: Path, monkeypatch) -> None:
+    async def exercise() -> None:
+        db = Database(":memory:")
+        try:
+            app = CliqTerminalApp(
+                _make_config(
+                    tmp_path,
+                    client_id="client-id",
+                    client_secret="client-secret",
+                    refresh_token="refresh-token",
+                ),
+                db,
+            )
+            monkeypatch.setattr(app, "action_refresh", lambda: None)
+
+            async with app.run_test() as pilot:
+                db.upsert_conversation(
+                    Conversation(
+                        conversation_id="chat:1",
+                        source_id="1",
+                        kind="dm",
+                        title="Alex",
+                        chat_id="1",
+                    )
+                )
+                db.set_local_conversation_muted("chat:1", True)
+
+                app._apply_sync_result(
+                    SyncResult(
+                        events=[],
+                        conversations=db.list_conversations(),
+                        errors=[],
+                    )
+                )
+                await pilot.pause()
+
+                app.action_manage_muted_conversations()
+                await pilot.pause()
+                modal = app.screen
+                assert isinstance(modal, MutedConversationScreen)
+
+                result = SyncResult(
+                    events=[],
+                    conversations=[
+                        Conversation(
+                            conversation_id="chat:2",
+                            source_id="2",
+                            kind="dm",
+                            title="Jane",
+                            chat_id="2",
+                        )
+                    ],
+                    errors=[],
+                )
+                app._apply_sync_result(result)
+                await pilot.pause()
+                assert app.screen is modal
+        finally:
+            db.close()
+
+    asyncio.run(exercise())
+
+
 def test_muted_list_modal_supports_u_shortcut_to_unhide_selected_conversation(tmp_path: Path, monkeypatch) -> None:
     async def exercise() -> None:
         db = Database(":memory:")

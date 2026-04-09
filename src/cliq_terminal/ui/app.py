@@ -875,16 +875,19 @@ class CliqTerminalApp(App[None]):
         self.action_refresh()
 
     def action_focus_conversations(self) -> None:
-        if self._main_interaction_available():
-            self.query_one("#conversations", ConversationList).focus()
+        conversations = self._main_widget("#conversations", ConversationList)
+        if self._main_interaction_available() and conversations is not None:
+            conversations.focus()
 
     def action_focus_messages(self) -> None:
-        if self._main_interaction_available():
-            self.query_one("#messages", MessageList).focus()
+        messages = self._main_widget("#messages", MessageList)
+        if self._main_interaction_available() and messages is not None:
+            messages.focus()
 
     def action_focus_composer(self) -> None:
-        if self._main_interaction_available():
-            self.query_one("#composer", Input).focus()
+        composer = self._main_widget("#composer", Input)
+        if self._main_interaction_available() and composer is not None:
+            composer.focus()
 
     def action_logout(self) -> None:
         if self.app_mode != "main":
@@ -908,9 +911,15 @@ class CliqTerminalApp(App[None]):
         self.attachment_open_path_by_message_id.clear()
         self.selected_conversation_id = None
         self.selected_message_id = None
-        self.query_one("#conversations", ConversationList).set_items([])
-        self.query_one("#messages", MessageList).set_items([])
-        self.query_one("#composer", Input).value = ""
+        conversations = self._main_widget("#conversations", ConversationList)
+        if conversations is not None:
+            conversations.set_items([])
+        messages = self._main_widget("#messages", MessageList)
+        if messages is not None:
+            messages.set_items([])
+        composer = self._main_widget("#composer", Input)
+        if composer is not None:
+            composer.value = ""
         self._initialize_state()
 
     def action_reply(self) -> None:
@@ -923,8 +932,9 @@ class CliqTerminalApp(App[None]):
         if self.app_mode != "main":
             return
         self.reply_target = None
-        composer = self.query_one("#composer", Input)
-        composer.value = ""
+        composer = self._main_widget("#composer", Input)
+        if composer is not None:
+            composer.value = ""
         self.action_focus_conversations()
         conversation = self.db.get_conversation(self.selected_conversation_id) if self.selected_conversation_id else None
         if conversation:
@@ -1123,22 +1133,30 @@ class CliqTerminalApp(App[None]):
             self.selected_conversation_id = visible_conversations[0].conversation_id if visible_conversations else None
             self.selected_message_id = None
             if not self.selected_conversation_id:
-                self.query_one("#conversations", ConversationList).set_items([])
-                self.query_one("#messages", MessageList).set_items([])
+                conversations_widget = self._main_widget("#conversations", ConversationList)
+                if conversations_widget is not None:
+                    conversations_widget.set_items([])
+                messages_widget = self._main_widget("#messages", MessageList)
+                if messages_widget is not None:
+                    messages_widget.set_items([])
                 self._refresh_attachment_actions()
                 self._set_status("All visible conversations are muted")
                 return
         self.db.clear_unread_count(self.selected_conversation_id)
         requested_selected_message_id = self.selected_message_id
         messages = self.db.list_messages(self.selected_conversation_id, limit=100)
-        self.query_one("#messages", MessageList).set_items(
-            messages,
-            selected_message_id=requested_selected_message_id,
-        )
+        messages_widget = self._main_widget("#messages", MessageList)
+        if messages_widget is not None:
+            messages_widget.set_items(
+                messages,
+                selected_message_id=requested_selected_message_id,
+            )
         if requested_selected_message_id:
             self.pending_selected_message_id = requested_selected_message_id
             self.call_after_refresh(self._stabilize_message_selection, requested_selected_message_id)
-        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
+        conversations_widget = self._main_widget("#conversations", ConversationList)
+        if conversations_widget is not None:
+            conversations_widget.set_items(visible_conversations)
         if messages and self.selected_message_id is None:
             self.selected_message_id = messages[-1].message_id
         self._refresh_attachment_actions()
@@ -1153,7 +1171,9 @@ class CliqTerminalApp(App[None]):
 
     def _refresh_visible_conversations(self, conversations: list[Conversation] | None = None, *, focus_if_selected_missing: bool = False) -> None:
         visible_conversations = self._visible_conversations(conversations)
-        self.query_one("#conversations", ConversationList).set_items(visible_conversations)
+        conversations_widget = self._main_widget("#conversations", ConversationList)
+        if conversations_widget is not None:
+            conversations_widget.set_items(visible_conversations)
         selected_was_hidden = False
         if self.selected_conversation_id and not any(
             conversation.conversation_id == self.selected_conversation_id for conversation in visible_conversations
@@ -1168,7 +1188,9 @@ class CliqTerminalApp(App[None]):
                 self.action_focus_messages()
             return
         if not visible_conversations:
-            self.query_one("#messages", MessageList).set_items([])
+            messages_widget = self._main_widget("#messages", MessageList)
+            if messages_widget is not None:
+                messages_widget.set_items([])
             self._refresh_attachment_actions()
             self._set_status("All visible conversations are muted")
             return
@@ -1201,18 +1223,16 @@ class CliqTerminalApp(App[None]):
         self.status_retry_countdown = countdown_from_text(text)
         self._sync_retry_countdown_timer()
         rendered = render_countdown_text(self.status_text, self.status_retry_countdown)
-        try:
-            self.query_one("#status", Static).update(rendered)
-        except NoMatches:
-            return
+        status_widget = self._main_widget("#status", Static)
+        if status_widget is not None:
+            status_widget.update(rendered)
 
     def _set_sync_notice(self, text: str | None) -> None:
         self.sync_notice_text = text or ""
         self.sync_notice_retry_countdown = countdown_from_text(self.sync_notice_text)
         self._sync_retry_countdown_timer()
-        try:
-            notice = self.query_one("#sync_notice", Static)
-        except NoMatches:
+        notice = self._main_widget("#sync_notice", Static)
+        if notice is None:
             return
         if text:
             notice.update(render_countdown_text(self.sync_notice_text, self.sync_notice_retry_countdown))
@@ -1229,20 +1249,16 @@ class CliqTerminalApp(App[None]):
         self._sync_retry_countdown_timer()
 
     def _render_status(self) -> None:
-        try:
-            self.query_one("#status", Static).update(render_countdown_text(self.status_text, self.status_retry_countdown))
-        except NoMatches:
-            return
+        status_widget = self._main_widget("#status", Static)
+        if status_widget is not None:
+            status_widget.update(render_countdown_text(self.status_text, self.status_retry_countdown))
 
     def _render_sync_notice(self) -> None:
         if not self.sync_notice_text:
             return
-        try:
-            self.query_one("#sync_notice", Static).update(
-                render_countdown_text(self.sync_notice_text, self.sync_notice_retry_countdown)
-            )
-        except NoMatches:
-            return
+        notice = self._main_widget("#sync_notice", Static)
+        if notice is not None:
+            notice.update(render_countdown_text(self.sync_notice_text, self.sync_notice_retry_countdown))
 
     def _sync_retry_countdown_timer(self) -> None:
         if not self.retry_countdown_timer:
@@ -1335,7 +1351,9 @@ class CliqTerminalApp(App[None]):
         self.call_after_refresh(self._set_status, text)
 
     def _stabilize_message_selection(self, message_id: str) -> None:
-        messages = self.query_one("#messages", MessageList)
+        messages = self._main_widget("#messages", MessageList)
+        if messages is None:
+            return
         for index, item in enumerate(messages.query("ListItem")):
             if item.name == message_id:
                 self.pending_selected_message_id = message_id
@@ -1348,7 +1366,9 @@ class CliqTerminalApp(App[None]):
             self.pending_selected_message_id = None
 
     def _set_indicator_visibility(self, selector: str, visible: bool) -> None:
-        indicator = self.query_one(selector, Static)
+        indicator = self._main_widget(selector, Static)
+        if indicator is None:
+            return
         if visible:
             indicator.remove_class("hidden")
         else:
@@ -1405,9 +1425,9 @@ class CliqTerminalApp(App[None]):
             self._schedule_status_update(self._attachment_open_error_message(exc))
 
     def _refresh_attachment_actions(self) -> None:
-        if not self._main_interaction_available():
+        actions = self._main_widget("#attachment_actions", Horizontal)
+        if actions is None:
             return
-        actions = self.query_one("#attachment_actions", Horizontal)
         message = self._selected_message()
         if message and self._message_attachment(message):
             actions.remove_class("hidden")
@@ -1424,6 +1444,19 @@ class CliqTerminalApp(App[None]):
 
     def _main_interaction_available(self) -> bool:
         return self.app_mode == "main" and not isinstance(self.screen, ModalScreen)
+
+    def _main_widget(self, selector: str, widget_type=None):
+        try:
+            if isinstance(self.screen, ModalScreen) and len(self.screen_stack) >= 2:
+                screen = self.screen_stack[-2]
+                if widget_type is None:
+                    return screen.query_one(selector)
+                return screen.query_one(selector, widget_type)
+            if widget_type is None:
+                return self.query_one(selector)
+            return self.query_one(selector, widget_type)
+        except NoMatches:
+            return None
 
     @staticmethod
     def _message_attachment(message: Message) -> dict[str, object] | None:
