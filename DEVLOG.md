@@ -104,6 +104,9 @@
 - Live validation against a real Zoho Cliq tenant is still needed for exact payload shapes, final scope requirements, reply behavior, and notification behavior in the target terminal environment.
 
 ## Latest work log
+- Followed up on the logout command surface after re-checking the earlier footer-mode work: the app action itself was still correct, but the direct `l` binding meant logout was exposed as a keyboard shortcut rather than staying off the visible command strip.
+- Removed the direct logout binding while keeping `action_logout()` intact, and updated the UI regression coverage so main-mode bindings and footer recomposition both prove `Log Out` no longer appears in the visible command surface.
+- Revalidated the focused UI suite after the logout-shortcut cleanup with `25` passing tests before the final full-suite run.
 - Followed up on `TODO.md` small fix 12 after live usage exposed two gaps: older cached file/image messages were still rendering as blank lines because their stored `text` column predated the attachment-label normalization, and attachment opening surfaced a raw 401 instead of telling the operator to re-auth with the new `ZohoCliq.Attachments.READ` scope.
 - Fixed cached attachment rendering by deriving display text from the stored raw payload whenever an older message row still has blank text, so historical cached attachments now show `[filename.ext]` plus any saved comment without needing a full resync.
 - Hardened the attachment-open failure path so `oauthtoken_scope_invalid` on `GET /files/{file_id}` now produces a direct "log out and authenticate again" status message that explicitly mentions `ZohoCliq.Attachments.READ`.
